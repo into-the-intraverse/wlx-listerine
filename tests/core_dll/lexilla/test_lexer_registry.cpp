@@ -69,6 +69,47 @@ TEST_CASE("lexer registry: keyword/comment/number coloring lands") {
     }
 }
 
+TEST_CASE("lexer registry: semantic identifier coloring beyond keywords") {
+    // Resolve the Helix scope assigned to the source byte at `off`.
+    auto scope_at = [](const char* lang, const std::string& src, size_t off) {
+        const auto lexed = lexilla::lex(*lexilla::lexer_spec_for(lang), src);
+        return lexed.style_scope[static_cast<unsigned char>(lexed.styles[off])];
+    };
+
+    SUBCASE("python def/class names, builtins, exceptions") {
+        const std::string src =
+            "class Worker:\n"
+            "    def run(self):\n"
+            "        print(len(x))\n"
+            "        raise ValueError\n";
+        CHECK(scope_at("python", src, src.find("Worker"))     == "type");
+        CHECK(scope_at("python", src, src.find("run"))        == "function");
+        CHECK(scope_at("python", src, src.find("print"))      == "function.builtin");
+        CHECK(scope_at("python", src, src.find("len"))        == "function.builtin");
+        CHECK(scope_at("python", src, src.find("ValueError")) == "function.builtin");
+    }
+    SUBCASE("lua stdlib") {
+        const std::string src = "print(string.format(math.floor(x)))\n";
+        CHECK(scope_at("lua", src, src.find("print"))  == "function.builtin");
+        CHECK(scope_at("lua", src, src.find("string")) == "function.builtin");
+        CHECK(scope_at("lua", src, src.find("format")) == "function.builtin");
+        CHECK(scope_at("lua", src, src.find("math"))   == "function.builtin");
+    }
+    SUBCASE("rust types") {
+        const std::string src = "fn f(v: Vec<u32>) -> String { v }\n";
+        CHECK(scope_at("rust", src, src.find("Vec"))    == "type");
+        CHECK(scope_at("rust", src, src.find("u32"))    == "type");
+        CHECK(scope_at("rust", src, src.find("String")) == "type");
+    }
+    SUBCASE("bash scalar variables") {
+        // Bare scalars color; $vars inside double-quoted strings stay string
+        // (LexBash's tokenization, which our SCALAR override cannot change).
+        const std::string src = "echo $name\ncp $f /tmp\n";
+        CHECK(scope_at("bash", src, src.find("$name") + 1) == "variable");
+        CHECK(scope_at("bash", src, src.find("$f") + 1)    == "variable");
+    }
+}
+
 TEST_CASE("lexer registry: gap languages have no spec (plain text)") {
     for (const char* lang : {"go", "vim", "dockerfile", "gitignore",
                              "git-config", "git_rebase", "gitattributes"}) {

@@ -90,6 +90,20 @@ constexpr const char* kPythonKeywords =
     "False None True and as assert async await break class continue def del elif "
     "else except finally for from global if import in is lambda nonlocal not or "
     "pass raise return try while with yield match case";
+// Highlighted identifiers (word list 1 -> SCE_P_WORD2): builtin callables, type
+// constructors, and the common exceptions. Colored as function.builtin.
+constexpr const char* kPythonBuiltins =
+    "abs aiter all anext any ascii bin bool bytearray bytes callable chr "
+    "classmethod compile complex delattr dict dir divmod enumerate eval exec "
+    "filter float format frozenset getattr globals hasattr hash help hex id "
+    "input int isinstance issubclass iter len list locals map max memoryview "
+    "min next object oct open ord pow print property range repr reversed round "
+    "set setattr slice sorted staticmethod str sum super tuple type vars zip "
+    "Exception BaseException ArithmeticError AssertionError AttributeError "
+    "EOFError FileNotFoundError ImportError IndexError KeyError KeyboardInterrupt "
+    "ModuleNotFoundError NameError NotImplementedError OSError IOError "
+    "OverflowError PermissionError RuntimeError StopIteration SyntaxError "
+    "TypeError ValueError ZeroDivisionError";
 
 constexpr const char* kBashKeywords =
     "if then else elif fi case esac for select while until do done in function "
@@ -107,6 +121,29 @@ constexpr const char* kRustTypes =
 constexpr const char* kLuaKeywords =
     "and break do else elseif end false for function goto if in local nil not or "
     "repeat return then true until while";
+// Lua stdlib. LexLua matches the longest word-list entry across a dotted name,
+// so library *tables* (bare `string`) and *full dotted* calls (`string.format`)
+// are both listed — listing the bare member (`format`) would never match after a
+// dot. Bare globals go in WORD2, the libraries + dotted calls in WORD3; both ->
+// function.builtin.
+constexpr const char* kLuaBasicFuncs =
+    "assert collectgarbage dofile error getmetatable ipairs load loadfile next "
+    "pairs pcall print rawequal rawget rawlen rawset select setmetatable "
+    "tonumber tostring type xpcall require";
+constexpr const char* kLuaLibFuncs =
+    "string table math io os coroutine debug utf8 package "
+    "string.format string.find string.match string.gmatch string.gsub "
+    "string.sub string.len string.rep string.upper string.lower string.byte "
+    "string.char string.reverse "
+    "table.insert table.remove table.concat table.sort table.unpack table.pack "
+    "math.floor math.ceil math.abs math.sqrt math.max math.min math.random "
+    "math.randomseed math.huge math.pi math.fmod math.modf math.sin math.cos "
+    "math.tan math.exp math.log "
+    "io.open io.read io.write io.close io.lines "
+    "os.time os.clock os.date os.difftime os.getenv os.execute os.exit "
+    "os.remove os.rename os.tmpname "
+    "coroutine.create coroutine.resume coroutine.yield coroutine.status "
+    "coroutine.wrap coroutine.running";
 
 constexpr const char* kSqlKeywords =
     "select from where insert into update delete create drop alter table index "
@@ -149,9 +186,16 @@ constexpr const char* kCmakeParameters =
     "VERSION_GREATER WIN32 APPLE UNIX ON OFF TRUE FALSE";
 
 // Properties shared by the cpp lexer (used for C/C++/JS/TS/Java/C#).
+//
+// track.preprocessor MUST be 0: with it on (Lexilla's default), LexCPP evaluates
+// #if/#ifdef with no macros defined and styles every branch it deems inactive
+// with the inactive flag (style | 0x40), tagged "inactive <category>". Our
+// tag_to_scope leaves those uncolored, so files dense with conditional
+// compilation (e.g. sqlite3.c) render almost entirely plain. We don't dim
+// inactive code, so there is nothing to gain from tracking — color it all.
 const std::vector<std::pair<std::string, std::string>> kCppProps = {
     {"styling.within.preprocessor", "1"},
-    {"lexer.cpp.track.preprocessor", "1"},
+    {"lexer.cpp.track.preprocessor", "0"},
     {"lexer.cpp.escape.sequence", "1"},
 };
 
@@ -168,14 +212,27 @@ LexerSpec cpp_like(const char* keywords, const char* types) {
 LexerSpec python_spec() {
     LexerSpec s;
     s.lexer_name = "python";
-    s.word_lists = {kPythonKeywords};
-    return s;  // tag-driven: comment/string/number/keyword/operator all covered
+    s.word_lists = {kPythonKeywords, kPythonBuiltins};
+    // The lexer tags def/class names and highlighted identifiers as plain
+    // "identifier" (uncolored); upgrade them. (comment/string/number/keyword/
+    // operator/decorator are covered by the generic tags.)
+    s.style_scopes = {
+        {SCE_P_DEFNAME, "function"},
+        {SCE_P_CLASSNAME, "type"},
+        {SCE_P_WORD2, "function.builtin"},
+    };
+    return s;
 }
 
 LexerSpec bash_spec() {
     LexerSpec s;
     s.lexer_name = "bash";
     s.word_lists = {kBashKeywords};
+    // $scalars and positional parameters are tagged "identifier"; color them.
+    s.style_scopes = {
+        {SCE_SH_SCALAR, "variable"},
+        {SCE_SH_PARAM, "variable"},
+    };
     return s;
 }
 
@@ -206,14 +263,22 @@ LexerSpec rust_spec() {
     LexerSpec s;
     s.lexer_name = "rust";
     s.word_lists = {kRustKeywords, kRustTypes};
-    return s;  // tag-driven (LexRust has lexicalClasses)
+    // kRustTypes feeds WORD2, which the lexer tags "identifier" (uncolored);
+    // upgrade it to "type" so the type list actually paints.
+    s.style_scopes = {{SCE_RUST_WORD2, "type"}};
+    return s;
 }
 
 LexerSpec lua_spec() {
     LexerSpec s;
     s.lexer_name = "lua";
-    s.word_lists = {kLuaKeywords};
-    return s;  // tag-driven (LexLua has lexicalClasses)
+    s.word_lists = {kLuaKeywords, kLuaBasicFuncs, kLuaLibFuncs};
+    // WORD2/3 hold the stdlib but are tagged "identifier"; color as builtins.
+    s.style_scopes = {
+        {SCE_LUA_WORD2, "function.builtin"},
+        {SCE_LUA_WORD3, "function.builtin"},
+    };
+    return s;
 }
 
 LexerSpec css_spec() {

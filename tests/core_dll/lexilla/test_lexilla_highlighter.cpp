@@ -65,6 +65,26 @@ TEST_CASE("lexilla highlighter: range scoping emits spans overlapping the viewpo
     CHECK(span_covering(spans, 7) != nullptr);
 }
 
+TEST_CASE("lexilla highlighter: code inside inactive #ifdef still colors") {
+    // Regression: with lexer.cpp.track.preprocessor on (LexCPP's default), code
+    // in a branch the lexer deems inactive is styled with the inactive flag
+    // (style | 0x40), which our tag mapping leaves uncolored. Files dense with
+    // conditional compilation (sqlite3.c) then render nearly plain. Tracking is
+    // disabled so inactive code colors like active code.
+    const std::string src =
+        "int active_a = 1;\n"
+        "#ifdef NOT_DEFINED_MACRO_XYZ\n"
+        "int inactive_b = 2;\n"
+        "const char* s = \"hi\";\n"
+        "#endif\n";
+    const auto lexed = lexilla::lex(*lexilla::lexer_spec_for("cpp"), src);
+    auto scope_at = [&](size_t off) {
+        return lexed.style_scope[static_cast<unsigned char>(lexed.styles[off])];
+    };
+    CHECK(scope_at(src.find("int inactive_b")) == "keyword");
+    CHECK(scope_at(src.find("\"hi\"")) == "string");
+}
+
 TEST_CASE("lexilla highlighter: unknown lexer name returns no spans") {
     const auto thm = theme::HelixTheme::make_default(true);
     lexilla::LexerSpec bogus;
