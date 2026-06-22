@@ -7,8 +7,8 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 
 # Two self-contained ZIPs, both targeting TC's `wlx-listerine\` plugin dir.
-# Each carries the full shared payload (core DLL, themes, grammars, all
-# sample TOMLs) plus its own pluginst.inf and .wlx64. TC's pluginst only
+# Each carries the full shared payload (core DLL, themes, all sample TOMLs)
+# plus its own pluginst.inf and .wlx64. TC's pluginst only
 # auto-registers a single WLX plugin per install, so two installs is the
 # only path to having both registered. When the second ZIP unpacks on top
 # of the first, TC offers to overwrite the shared files (identical content).
@@ -36,8 +36,6 @@ function Add-SharedPayload($stagingDir) {
     Get-ChildItem "$root/output/themes" -Filter "*.toml" | ForEach-Object {
         Copy-Item $_.FullName "$stagingDir/themes/$($_.Name).sample"
     }
-
-    Copy-Item "$root/output/grammars" "$stagingDir/grammars" -Recurse
 }
 
 $staging = "$root/staging"
