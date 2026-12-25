@@ -1,5 +1,7 @@
 #include "runtime/layout/code_fence_layout.h"
 
+#include "runtime/layout/layout_limits.h"
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -78,8 +80,10 @@ CodeFenceLayoutResult build_code_fence_layout(
     // so with wrap_code on styled tokens can rewrap — the measured height must
     // reflect the final styling. paint_text_runs re-applies only the
     // device-bound color brushes per frame, never these.
+    size_t styled = 0;
     for (const auto& cr : color_ranges) {
         if (cr.modifiers == 0) continue;
+        if (++styled > kMaxStyledRanges) break;
         DWRITE_TEXT_RANGE range = {cr.start, cr.length};
         if (cr.modifiers & MOD_BOLD)          layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
         if (cr.modifiers & MOD_ITALIC)        layout->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range);

@@ -27,21 +27,21 @@ inline int grid_line_rows(const GridGeometry& g, int line) {
            g.row_starts[static_cast<size_t>(line)];
 }
 
-inline float grid_line_top(const GridGeometry& g, int line) {
+inline double grid_line_top(const GridGeometry& g, int line) {
     const int row = g.row_starts.empty()
                         ? line
                         : g.row_starts[static_cast<size_t>(line)];
-    return g.top_pad + g.line_height * static_cast<float>(row);
+    return g.top_pad + static_cast<double>(g.line_height) * row;
 }
 
-inline float grid_total_height(const GridGeometry& g) {
+inline double grid_total_height(const GridGeometry& g) {
     const int rows = g.row_starts.empty()
                          ? g.line_count
                          : g.row_starts[static_cast<size_t>(g.line_count)];
-    return g.top_pad + g.line_height * static_cast<float>(rows) + 4.0f;
+    return g.top_pad + static_cast<double>(g.line_height) * rows + 4.0;
 }
 
-inline int grid_line_at_y(const GridGeometry& g, float y) {
+inline int grid_line_at_y(const GridGeometry& g, double y) {
     if (g.line_count <= 0 || g.line_height <= 0.0f) return 0;
     const int row = static_cast<int>((y - g.top_pad) / g.line_height);
     if (g.row_starts.empty())
@@ -57,7 +57,7 @@ inline int grid_line_at_y(const GridGeometry& g, float y) {
 
 // Inclusive [first, last] line window for viewport+overscan; {0, -1} if empty.
 // Both bounds use grid_line_at_y (floor): the line CONTAINING each window edge.
-inline std::pair<int, int> grid_window_lines(const GridGeometry& g, float scroll_y,
+inline std::pair<int, int> grid_window_lines(const GridGeometry& g, double scroll_y,
                                              float viewport_h, float overscan) {
     if (g.line_count <= 0) return {0, -1};
     const int first = grid_line_at_y(g, scroll_y - overscan);

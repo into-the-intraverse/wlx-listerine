@@ -189,7 +189,7 @@ TEST_CASE("materialize_viewport shifts out-of-range blocks by the net delta") {
 
     std::vector<float> old_tops;
     for (auto& b : lazy.blocks) old_tops.push_back(b.rect.top);
-    float old_total = lazy.total_height;
+    double old_total = lazy.total_height;
 
     // A small viewport materializes only the leading block(s); the heading
     // estimate differs from its measured height, so a reflow must happen.
@@ -197,7 +197,7 @@ TEST_CASE("materialize_viewport shifts out-of-range blocks by the net delta") {
     REQUIRE(changed);
 
     // Every still-unmaterialized block is translated by exactly the net delta.
-    float d = lazy.total_height - old_total;
+    double d = lazy.total_height - old_total;
     bool saw_unmaterialized = false;
     for (size_t j = 0; j < lazy.blocks.size(); ++j) {
         if (lazy.blocks[j].text_runs[0].layout) continue;  // materialized: height changed
@@ -306,13 +306,13 @@ TEST_CASE("md eviction: far-off materialized blocks drop layouts but keep exact 
     }
 
     // Snapshot line_tops before the far-jump (eviction must not rebuild the index).
-    std::vector<float> line_tops_before = lazy.line_tops;
+    std::vector<double> line_tops_before = lazy.line_tops;
 
     // Step 2: jump far — scroll to bottom so early blocks are far outside the
     // keep zone (> 2 * vp_h above the new viewport top).
-    float far_scroll = lazy.total_height - vp_h;
+    double far_scroll = lazy.total_height - vp_h;
     if (far_scroll < 0) far_scroll = 0;
-    materialize_viewport(lazy, far_scroll, vp_h, &ctx->recipes);
+    materialize_viewport(lazy, static_cast<float>(far_scroll), vp_h, &ctx->recipes);
 
     // Step 3: verify early recipe-backed blocks that had layouts now have them
     // evicted, but geometry and text are unchanged.
@@ -407,9 +407,9 @@ TEST_CASE("md eviction: nullptr recipes disables eviction entirely") {
         had_layout.push_back(!b.text_runs.empty() && b.text_runs[0].layout != nullptr);
 
     // Jump far without recipes — early materialized blocks must keep their layouts.
-    float far_scroll = lazy.total_height - vp_h;
+    double far_scroll = lazy.total_height - vp_h;
     if (far_scroll < 0) far_scroll = 0;
-    materialize_viewport(lazy, far_scroll, vp_h, /*recipes=*/nullptr);
+    materialize_viewport(lazy, static_cast<float>(far_scroll), vp_h, /*recipes=*/nullptr);
 
     for (size_t bi = 0; bi < lazy.blocks.size(); ++bi) {
         if (!had_layout[bi]) continue;

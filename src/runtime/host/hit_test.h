@@ -12,7 +12,7 @@ namespace wlx::runtime::host {
 // directly contains the point. Returns an invalid TextPosition only if
 // `layout` has no text-bearing blocks.
 wlx::runtime::layout::TextPosition hit_test_position(
-    const wlx::runtime::layout::LayoutDocument& layout, float x, float y);
+    const wlx::runtime::layout::LayoutDocument& layout, float x, double doc_y);
 
 // Total character count across all text runs in `block`.
 int block_text_length(const wlx::runtime::layout::LayoutBlock& block);

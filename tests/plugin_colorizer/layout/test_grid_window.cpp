@@ -15,6 +15,7 @@
 #include <dwrite.h>
 #include <wrl/client.h>
 
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -771,7 +772,7 @@ TEST_CASE("phase-2 window clear: re-slide rebuilds colored at the same scroll") 
     auto doc = layout_grid_skeleton(factory.Get(), raw, theme, false, 800.0f,
                                     display, &starts, &ctx, &geo);
     const auto tops_before = doc.line_tops;
-    const float height_before = doc.total_height;
+    const double height_before = doc.total_height;
 
     slide_grid_window(doc, geo, *ctx, raw, starts, 40, 60, empty_colors());  // plain
     REQUIRE(doc.blocks.size() == 21);
@@ -878,7 +879,7 @@ TEST_CASE("slide_grid_window: wrap mode corrects estimates to measured rows") {
     CHECK(doc.line_tops[2] == doctest::Approx(grid_line_top(geo, 2)));
     CHECK(doc.total_height == doctest::Approx(grid_total_height(geo)));
     // A second identical slide is steady-state: nothing changes.
-    const float settled_total = doc.total_height;
+    const double settled_total = doc.total_height;
     slide_grid_window(doc, geo, *ctx, src, starts, 0, 2, empty_colors());
     CHECK(doc.total_height == doctest::Approx(settled_total));
 }
@@ -924,7 +925,7 @@ TEST_CASE("slide_grid_window: wrap steady-state scroll (no re-correction)") {
 
     // First slide settles geometry.
     slide_grid_window(doc, geo, *ctx, src, starts, 0, 2, empty_colors());
-    const float settled_total = doc.total_height;
+    const double settled_total = doc.total_height;
 
     // Slide to [1, 2] (scroll down one line).
     slide_grid_window(doc, geo, *ctx, src, starts, 1, 2, empty_colors());
@@ -961,7 +962,7 @@ TEST_CASE("slide_grid_window: corrections at first > 0 shift only trailing lines
     // Settle the top window first (lines 0-3: all short, likely no correction,
     // but harmless either way). Capture the resulting tops as the baseline.
     slide_grid_window(doc, geo, *ctx, src, starts, 0, 3, empty_colors());
-    const std::vector<float> tops_before(doc.line_tops.begin(), doc.line_tops.end());
+    const std::vector<double> tops_before(doc.line_tops.begin(), doc.line_tops.end());
 
     // Slide into never-visited territory containing the long line (index 8).
     slide_grid_window(doc, geo, *ctx, src, starts, 7, 10, empty_colors());
@@ -1002,4 +1003,36 @@ TEST_CASE("slide_grid_window: corrections at first > 0 shift only trailing lines
           doctest::Approx(tops_before[10] +
                           (grid_line_top(geo, 9) - tops_before[9])));
     CHECK(doc.total_height == doctest::Approx(grid_total_height(geo)));
+}
+
+TEST_CASE("line positions stay exact far into a huge file") {
+    // At 20.8 DIP per line, float Y values are off by whole pixels past ~1M lines.
+    auto dwrite = create_dwrite_factory();
+    REQUIRE(dwrite);
+    ThemeService theme;
+    const std::string raw(3'000'000, '\n');
+    ColorizerDisplayConfig display;
+    std::vector<int> starts;
+    std::shared_ptr<MaterializeCtx> ctx;
+    GridGeometry geo;
+    LayoutDocument doc = layout_grid_skeleton(dwrite.Get(), raw, theme, true, 800.0f,
+                                              display, &starts, &ctx, &geo);
+    REQUIRE(ctx);
+
+    const int first = 2'900'000, last = 2'900'050;
+    slide_grid_window(doc, geo, *ctx, raw, starts, first, last, empty_colors());
+    REQUIRE(doc.blocks.size() == 51);
+    const double line_height = geo.line_height;
+    for (int l = first; l <= last; ++l) {
+        const double exact = geo.top_pad + line_height * l;
+        const auto& rect = doc.blocks[static_cast<size_t>(l - first)].rect;
+        CHECK(std::abs(doc.origin_y + rect.top - exact) < 0.01);
+        CHECK(std::abs(doc.line_tops[static_cast<size_t>(l)] - exact) < 0.01);
+        CHECK(std::abs(rect.bottom - rect.top - line_height) < 0.01);
+    }
+    // Overlapping slide keeps the origin; jumping back to the top resets it.
+    slide_grid_window(doc, geo, *ctx, raw, starts, first + 10, last + 10, empty_colors());
+    CHECK(std::abs(doc.origin_y + doc.blocks[0].rect.top - (geo.top_pad + line_height * (first + 10))) < 0.01);
+    slide_grid_window(doc, geo, *ctx, raw, starts, 0, 20, empty_colors());
+    CHECK(std::abs(doc.origin_y + doc.blocks[0].rect.top - geo.top_pad) < 0.01);
 }

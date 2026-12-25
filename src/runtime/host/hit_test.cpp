@@ -10,7 +10,8 @@ using wlx::runtime::layout::LayoutBlock;
 using wlx::runtime::layout::LayoutDocument;
 using wlx::runtime::layout::TextPosition;
 
-TextPosition hit_test_position(const LayoutDocument& layout, float x, float y) {
+TextPosition hit_test_position(const LayoutDocument& layout, float x, double doc_y) {
+    const float y = static_cast<float>(doc_y - layout.origin_y);  // block space
     int block_count = static_cast<int>(layout.blocks.size());
     // In grid mode blocks[i] represents source line (first_block_line + i);
     // all returned TextPositions carry the PUBLIC source-line index.

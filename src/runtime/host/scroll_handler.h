@@ -19,15 +19,15 @@ namespace wlx::runtime::host {
 template <typename V>
 concept Scrollable = requires(V& v) {
     { v.hwnd }         -> std::convertible_to<HWND>;
-    { v.scroll_y }     -> std::same_as<float&>;
-    { v.max_scroll_y } -> std::same_as<float&>;
+    { v.scroll_y }     -> std::same_as<double&>;
+    { v.max_scroll_y } -> std::same_as<double&>;
     v.layout;
     v.renderer;
 };
 
-// SCROLLINFO fields are int-based; clamp the float layout heights before
-// casting (float -> int conversion of a value > INT_MAX is UB).
-inline constexpr float kMaxScrollUnits = 2.0e9f;  // < INT_MAX
+// SCROLLINFO fields are int-based; clamp the layout heights before
+// casting (double -> int conversion of a value > INT_MAX is UB).
+inline constexpr double kMaxScrollUnits = 2.0e9;  // < INT_MAX
 
 template <Scrollable V>
 void update_scrollbar(V& v) {
@@ -35,8 +35,8 @@ void update_scrollbar(V& v) {
 
     // Use DIP dimensions — layout and D2D coordinates are in DIPs, not physical pixels
     float viewport_h = v.renderer ? v.renderer->dip_height() : 1.0f;
-    v.max_scroll_y = std::max(0.0f, v.layout->total_height - viewport_h);
-    v.scroll_y = std::clamp(v.scroll_y, 0.0f, v.max_scroll_y);
+    v.max_scroll_y = std::max(0.0, v.layout->total_height - viewport_h);
+    v.scroll_y = std::clamp(v.scroll_y, 0.0, v.max_scroll_y);
 
     SCROLLINFO si = {};
     si.cbSize = sizeof(si);
@@ -52,8 +52,8 @@ template <Scrollable V>
 void handle_scroll(V& v, float delta) {
     if (!v.layout) return;
 
-    float old_y = v.scroll_y;
-    v.scroll_y = std::clamp(v.scroll_y + delta, 0.0f, v.max_scroll_y);
+    double old_y = v.scroll_y;
+    v.scroll_y = std::clamp(v.scroll_y + delta, 0.0, v.max_scroll_y);
 
     if (v.scroll_y != old_y) {
         SCROLLINFO si = {};

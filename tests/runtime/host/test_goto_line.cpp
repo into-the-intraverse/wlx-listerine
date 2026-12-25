@@ -58,7 +58,7 @@ TEST_CASE("goto_handle_key: buffer capped at 7 digits; non-digits ignored") {
 }
 
 TEST_CASE("line_scroll_target: clamps to [1,total] and to max_scroll_y") {
-    std::vector<float> tops = {0.0f, 100.0f, 200.0f, 300.0f};  // 4 lines
+    std::vector<double> tops = {0.0f, 100.0f, 200.0f, 300.0f};  // 4 lines
     float max_scroll = 250.0f;
 
     CHECK(line_scroll_target(tops, 0, max_scroll) == doctest::Approx(0.0f));    // -> line 1

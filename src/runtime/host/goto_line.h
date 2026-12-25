@@ -33,7 +33,7 @@ GotoStep goto_handle_key(GotoPrompt& p, unsigned vk);
 
 // Pure: document-space scroll_y that puts logical line `n` (1-based) at the
 // viewport top, clamped to [1,total] and to [0,max_scroll_y]. 0 if empty.
-float line_scroll_target(const std::vector<float>& line_tops, int n, float max_scroll_y);
+double line_scroll_target(const std::vector<double>& line_tops, int n, double max_scroll_y);
 
 // Scroll the view so logical line `n` is at the top. Uses the existing
 // Scrollable duck-typing (v.layout->line_tops, v.scroll_y, v.max_scroll_y).

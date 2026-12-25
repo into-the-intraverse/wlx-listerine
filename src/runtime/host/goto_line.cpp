@@ -38,11 +38,11 @@ GotoStep goto_handle_key(GotoPrompt& p, unsigned vk) {
     return {GotoAction::Ignore, 0};
 }
 
-float line_scroll_target(const std::vector<float>& line_tops, int n, float max_scroll_y) {
-    if (line_tops.empty()) return 0.0f;
+double line_scroll_target(const std::vector<double>& line_tops, int n, double max_scroll_y) {
+    if (line_tops.empty()) return 0.0;
     int total = static_cast<int>(line_tops.size());
     n = std::clamp(n, 1, total);
-    return std::clamp(line_tops[static_cast<size_t>(n - 1)], 0.0f, max_scroll_y);
+    return std::clamp(line_tops[static_cast<size_t>(n - 1)], 0.0, max_scroll_y);
 }
 
 }  // namespace wlx::runtime::host

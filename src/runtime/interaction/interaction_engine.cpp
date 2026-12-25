@@ -10,7 +10,8 @@ using namespace wlx::runtime::parser;
 InteractionEngine::InteractionEngine(const LayoutDocument& layout)
     : layout_(layout) {}
 
-InteractionEngine::HitResult InteractionEngine::hit_test(float x, float y) const {
+InteractionEngine::HitResult InteractionEngine::hit_test(float x, double doc_y) const {
+    const float y = static_cast<float>(doc_y - layout_.origin_y);  // block space
     HitResult result;
     // In grid mode blocks[bi] represents source line (first_block_line + bi);
     // HitResult.block_index carries the PUBLIC source-line index.

@@ -3,6 +3,8 @@
 #endif
 
 #include "plugin_colorizer/layout/colorizer_layout.h"
+
+#include "runtime/layout/layout_limits.h"
 #include "runtime/parser/block_node.h"
 #include "runtime/interaction/url_scanner.h"
 #include "runtime/layout/interactive_span.h"
@@ -256,11 +258,8 @@ std::vector<ColorRange> build_color_ranges(
 // so grid_window.cpp shares it. It is heap-allocated and captured by the
 // LayoutDocument::materialize_block closure so it outlives layout_source().
 
-// DirectWrite walks a per-layout list for every range it is given, so n
-// decorated ranges on one line cost O(n^2) on the UI thread. Past these limits
-// (only reached by generated one-line files) the rest of the line keeps its
-// colors but gets no bold/italic, and its URLs are not clickable.
-constexpr size_t kMaxStyledRangesPerLine = 2000;
+// Same cost as kMaxStyledRanges, for URLs on one line. Past the limit (only
+// reached by generated one-line files) the remaining URLs are not clickable.
 constexpr size_t kMaxUrlsPerLine = 500;
 
 // Build the IDWriteTextLayout for one line and report its measured height
@@ -287,7 +286,7 @@ ComPtr<IDWriteTextLayout> create_line_layout(
         size_t styled = 0;
         for (const ColorRange& cr : color_ranges) {
             if (cr.modifiers == 0) continue;
-            if (++styled > kMaxStyledRangesPerLine) break;
+            if (++styled > wlx::runtime::layout::kMaxStyledRanges) break;
             DWRITE_TEXT_RANGE range = {cr.start, cr.length};
             if (cr.modifiers & MOD_BOLD)          text_layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
             if (cr.modifiers & MOD_ITALIC)        text_layout->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range);
@@ -706,7 +705,7 @@ wlx::runtime::layout::LayoutDocument layout_source(
     }
 
     y += 4.0; // bottom padding
-    doc.total_height = static_cast<float>(y);
+    doc.total_height = y;
 
     // Reserve the gutter column and build the per-line index so the shared
     // RenderEngine::paint_line_numbers draws right-aligned, NO_WRAP, code-font

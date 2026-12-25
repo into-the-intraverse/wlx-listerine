@@ -112,7 +112,7 @@ concept ColorizerViewLike = requires(V& v) {
 };
 
 template <MdViewLike V>
-MenuContext build_md_menu_context(V& vs, float doc_x, float doc_y) {
+MenuContext build_md_menu_context(V& vs, float doc_x, double doc_y) {
     using namespace wlx::runtime::parser;
 
     MenuContext ctx;
@@ -159,7 +159,7 @@ MenuContext build_md_menu_context(V& vs, float doc_x, float doc_y) {
 template <ColorizerViewLike V>
 MenuContext build_colorizer_menu_context(V& vs, std::vector<LanguageOption> langs,
                                          std::string detected_grammar_id,
-                                         float doc_x, float doc_y) {
+                                         float doc_x, double doc_y) {
     using namespace wlx::runtime::parser;
 
     MenuContext ctx;

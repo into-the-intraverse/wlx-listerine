@@ -35,7 +35,7 @@ public:
     // Returns the EndDraw HRESULT (D2DERR_RECREATE_TARGET also sets
     // needs_recreate()). Interactive hosts must repaint later; offscreen tools
     // must fail on FAILED(hr) or they save a corrupt bitmap.
-    HRESULT paint(layout::LayoutDocument& layout, float scroll_y,
+    HRESULT paint(layout::LayoutDocument& layout, double doc_scroll_y,
                   layout::TextPosition sel_start = {}, layout::TextPosition sel_end = {},
                   const std::wstring* goto_input = nullptr, int goto_total = 0);
 

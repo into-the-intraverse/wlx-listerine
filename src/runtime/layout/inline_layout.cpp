@@ -1,5 +1,7 @@
 #include "runtime/layout/inline_layout.h"
 
+#include "runtime/layout/layout_limits.h"
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -64,8 +66,15 @@ InlineLayoutResult build_inline_layout(
     if (FAILED(hr) || !layout) return result;
 
     // Apply per-range formatting
+    size_t styled = 0;
     for (auto& r : ranges) {
         DWRITE_TEXT_RANGE drange = {static_cast<UINT32>(r.start), static_cast<UINT32>(r.length)};
+        const InlineNode& n = *r.node;
+
+        if (n.link.has_value())
+            result.color_ranges.push_back({drange.startPosition, drange.length, colors.link});
+        if (!n.bold && !n.italic && !n.strikethrough && !n.code && !n.link.has_value()) continue;
+        if (++styled > kMaxStyledRanges) continue;
 
         if (r.node->bold)
             layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, drange);
@@ -79,7 +88,6 @@ InlineLayoutResult build_inline_layout(
         }
         if (r.node->link.has_value()) {
             layout->SetUnderline(TRUE, drange);
-            result.color_ranges.push_back({drange.startPosition, drange.length, colors.link});
         }
     }
 

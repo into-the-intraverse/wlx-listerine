@@ -176,7 +176,8 @@ LayoutDocument layout_grid_skeleton(
 LayoutBlock build_grid_line(int line, const GridGeometry& geo, MaterializeCtx& ctx,
                             const std::string& raw_utf8,
                             const std::vector<int>& line_byte_starts,
-                            const std::vector<PerLineSpan>& spans_for_line) {
+                            const std::vector<PerLineSpan>& spans_for_line,
+                            double origin_y) {
     const int raw_size = static_cast<int>(raw_utf8.size());
     const int line_count = static_cast<int>(line_byte_starts.size());
     const int byte_start = line_byte_starts[static_cast<size_t>(line)];
@@ -190,7 +191,7 @@ LayoutBlock build_grid_line(int line, const GridGeometry& geo, MaterializeCtx& c
 
     LayoutBlock lb;
     lb.type = BlockType::Paragraph;
-    const float top = grid_line_top(geo, line);
+    const float top = static_cast<float>(grid_line_top(geo, line) - origin_y);
     // background_color deliberately not set: has_background stays false and the
     // renderer ignores it (matches the eager loop's has_background = false).
 
@@ -226,6 +227,14 @@ void slide_grid_window(LayoutDocument& doc, GridGeometry& geo,
         doc.blocks.clear();
         doc.first_block_line = std::max(0, first);
         return;
+    }
+    // Keep block rects small enough for float: past ~64k DIPs from the origin,
+    // move it to this window and rebuild the blocks that would be reused.
+    constexpr double kMaxOriginDistance = 65536.0;
+    const double window_top = grid_line_top(geo, first);
+    if (std::abs(window_top - doc.origin_y) > kMaxOriginDistance) {
+        doc.origin_y = window_top;
+        doc.blocks.clear();
     }
     const int old_first = doc.first_block_line;
     const int old_last = old_first + static_cast<int>(doc.blocks.size()) - 1;
@@ -272,7 +281,8 @@ void slide_grid_window(LayoutDocument& doc, GridGeometry& geo,
         colors_into(line, run_end, line_spans);
         for (int l = line; l <= run_end; ++l)
             next.push_back(build_grid_line(l, geo, ctx, raw_utf8, line_byte_starts,
-                                           line_spans[static_cast<size_t>(l - line)]));
+                                           line_spans[static_cast<size_t>(l - line)],
+                                           doc.origin_y));
         line = run_end + 1;
     }
 
@@ -338,7 +348,8 @@ void slide_grid_window(LayoutDocument& doc, GridGeometry& geo,
     for (int l = first; l <= last; ++l)
         rebuilt.push_back(build_grid_line(l, geo, ctx, raw_utf8,
                                           line_byte_starts,
-                                          line_spans[static_cast<size_t>(l - first)]));
+                                          line_spans[static_cast<size_t>(l - first)],
+                                          doc.origin_y));
     doc.blocks = std::move(rebuilt);
 }
 

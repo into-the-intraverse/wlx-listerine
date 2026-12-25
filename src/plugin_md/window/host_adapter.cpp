@@ -92,8 +92,8 @@ struct ViewState {
     std::unique_ptr<InteractionEngine> interaction;
     std::unique_ptr<SearchHud> hud;
 
-    float scroll_y = 0;
-    float max_scroll_y = 0;
+    double scroll_y = 0;
+    double max_scroll_y = 0;
     int hovered_span = -1;
 
     // Selection
@@ -313,7 +313,7 @@ static void materialize_viewport(ViewState* vs) {
     float vp_h = vs->renderer->dip_height();
     const std::vector<wlx::runtime::layout::BlockRecipe>* recipes =
         vs->md_ctx ? &vs->md_ctx->recipes : nullptr;
-    if (wlx::runtime::layout::materialize_viewport(*vs->layout, vs->scroll_y, vp_h, recipes))
+    if (wlx::runtime::layout::materialize_viewport(*vs->layout, static_cast<float>(vs->scroll_y), vp_h, recipes))
         update_scrollbar(vs);                     // total_height changed -> max_scroll_y, clamp
 }
 
@@ -329,7 +329,7 @@ static constexpr UINT kRepaintDelayMs = 200;
 static void apply_pending_anchor(ViewState* vs) {
     if (vs->pending_anchor.empty() || !vs->interaction) return;
     if (auto y = vs->interaction->anchor_y(vs->pending_anchor)) {
-        vs->scroll_y = std::clamp(*y, 0.0f, vs->max_scroll_y);
+        vs->scroll_y = std::clamp<double>(*y, 0.0, vs->max_scroll_y);
         update_scrollbar(vs);
     }
     vs->pending_anchor.clear();
@@ -483,7 +483,7 @@ static void copy_code_block_at_index(ViewState* vs, int index) {
 static void invoke_link_action(ViewState* vs, const InteractionEngine::LinkAction& action) {
     switch (action.action) {
     case InteractionEngine::Action::ScrollToAnchor:
-        vs->scroll_y = std::clamp(action.scroll_y, 0.0f, vs->max_scroll_y);
+        vs->scroll_y = std::clamp(action.scroll_y, 0.0, vs->max_scroll_y);
         update_scrollbar(vs);
         InvalidateRect(vs->hwnd, nullptr, FALSE);
         break;
@@ -628,8 +628,8 @@ static LRESULT view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             si.cbSize = sizeof(si);
             si.fMask = SIF_TRACKPOS;
             GetScrollInfo(hwnd, SB_VERT, &si);
-            vs->scroll_y = static_cast<float>(si.nTrackPos);
-            vs->scroll_y = std::clamp(vs->scroll_y, 0.0f, vs->max_scroll_y);
+            vs->scroll_y = static_cast<double>(si.nTrackPos);
+            vs->scroll_y = std::clamp(vs->scroll_y, 0.0, vs->max_scroll_y);
             update_scrollbar(vs);  // or the thumb snaps back when released
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
@@ -662,7 +662,7 @@ static LRESULT view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         float py = vs->renderer ? vs->renderer->pixel_to_dip_y(static_cast<float>(GET_Y_LPARAM(lp)))
                                 : static_cast<float>(GET_Y_LPARAM(lp));
         float doc_x = px;
-        float doc_y = py + vs->scroll_y;
+        float doc_y = static_cast<float>(py + vs->scroll_y);
 
         if (vs->selecting && vs->layout) {
             auto pos = hit_test_position(*vs->layout, doc_x, doc_y);
@@ -739,7 +739,7 @@ static LRESULT view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                 : static_cast<float>(GET_X_LPARAM(lp));
         float py = vs->renderer ? vs->renderer->pixel_to_dip_y(static_cast<float>(GET_Y_LPARAM(lp)))
                                 : static_cast<float>(GET_Y_LPARAM(lp));
-        float doc_y = py + vs->scroll_y;
+        float doc_y = static_cast<float>(py + vs->scroll_y);
 
         auto pos = hit_test_position(*vs->layout, px, doc_y);
 
@@ -785,7 +785,7 @@ static LRESULT view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         float py = vs->renderer ? vs->renderer->pixel_to_dip_y(static_cast<float>(GET_Y_LPARAM(lp)))
                                 : static_cast<float>(GET_Y_LPARAM(lp));
         float doc_x = px;
-        float doc_y = py + vs->scroll_y;
+        float doc_y = static_cast<float>(py + vs->scroll_y);
 
         // Code block copy button takes priority
         for (int i = 0; i < static_cast<int>(vs->layout->blocks.size()); i++) {
@@ -828,7 +828,7 @@ static LRESULT view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                 : static_cast<float>(GET_X_LPARAM(lp));
         float py = vs->renderer ? vs->renderer->pixel_to_dip_y(static_cast<float>(GET_Y_LPARAM(lp)))
                                 : static_cast<float>(GET_Y_LPARAM(lp));
-        float doc_y = py + vs->scroll_y;
+        float doc_y = static_cast<float>(py + vs->scroll_y);
 
         auto pos = hit_test_position(*vs->layout, px, doc_y);
         if (pos.valid()) {
@@ -885,7 +885,7 @@ static LRESULT view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                  : static_cast<float>(client_pt.x);
             float py = vs->renderer ? vs->renderer->pixel_to_dip_y(static_cast<float>(client_pt.y))
                                     : static_cast<float>(client_pt.y);
-            doc_y = py + vs->scroll_y;
+            doc_y = static_cast<float>(py + vs->scroll_y);
         }
 
         auto ctx = build_md_menu_context(*vs, doc_x, doc_y);
@@ -971,7 +971,7 @@ static LRESULT view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (vs->layout) {
                 float doc_x = vs->renderer ? vs->renderer->pixel_to_dip_x(static_cast<float>(pt.x))
                                            : static_cast<float>(pt.x);
-                float doc_y = client_y + vs->scroll_y;
+                float doc_y = static_cast<float>(client_y + vs->scroll_y);
                 auto pos = hit_test_position(*vs->layout, doc_x, doc_y);
                 if (pos.valid()) vs->sel_active = pos;
             }
@@ -1400,7 +1400,7 @@ int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) try {
     case lc_setpercent: {
         if (vs->layout && vs->max_scroll_y > 0) {
             float pct = static_cast<float>(Parameter) / 100.0f;
-            vs->scroll_y = std::clamp(pct * vs->max_scroll_y, 0.0f, vs->max_scroll_y);
+            vs->scroll_y = std::clamp(pct * vs->max_scroll_y, 0.0, vs->max_scroll_y);
             update_scrollbar(vs);
             InvalidateRect(vs->hwnd, nullptr, FALSE);
         }

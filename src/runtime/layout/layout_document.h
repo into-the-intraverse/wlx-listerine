@@ -12,7 +12,11 @@ namespace wlx::runtime::layout {
 struct LayoutDocument {
     std::vector<LayoutBlock> blocks;
     std::vector<AnchorEntry> anchors;
-    float total_height = 0;
+    // Document-space Y values are double: float runs out of precision after about
+    // a million lines. Block rects stay float (D2D), but relative to origin_y,
+    // which grid mode moves along with its window; it is 0 everywhere else.
+    double total_height = 0;
+    double origin_y = 0;
     float viewport_width = 0;
 
     // Lazy/windowed layout hook. When set, the renderer calls this for each
@@ -37,7 +41,7 @@ struct LayoutDocument {
     // Jump-to-line / gutter support.
     // line_tops[n-1] = document-space Y (in DIPs) of the top of logical line n.
     // size() == total logical-line count. Filled by build_line_index().
-    std::vector<float> line_tops;
+    std::vector<double> line_tops;
     // Width (DIPs) reserved on the left for the markdown line-number gutter.
     // 0 = no gutter (the colorizer draws its own gutter via bullets).
     float gutter_width = 0;

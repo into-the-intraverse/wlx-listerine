@@ -46,7 +46,8 @@ wlx::runtime::layout::LayoutDocument layout_grid_skeleton(
 wlx::runtime::layout::LayoutBlock build_grid_line(
     int line, const GridGeometry& geo, MaterializeCtx& ctx,
     const std::string& raw_utf8, const std::vector<int>& line_byte_starts,
-    const std::vector<PerLineSpan>& spans_for_line);
+    const std::vector<PerLineSpan>& spans_for_line,
+    double origin_y = 0);  // LayoutDocument::origin_y the rects are relative to
 
 // Slide doc.blocks (grid mode) to cover source lines [first, last] inclusive.
 // Blocks already inside the new window are MOVED (their IDWriteTextLayouts

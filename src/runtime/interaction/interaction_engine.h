@@ -19,7 +19,7 @@ public:
         parser::LinkTarget target;
     };
 
-    HitResult hit_test(float x, float y) const;
+    HitResult hit_test(float x, double doc_y) const;
 
     enum class Action { None, ScrollToAnchor, ReloadDocument, OpenExternal };
 
@@ -27,7 +27,7 @@ public:
         Action action = Action::None;
         std::wstring target;
         std::wstring fragment;  // ReloadDocument: anchor to scroll to after loading
-        float scroll_y = 0;
+        double scroll_y = 0;
     };
 
     LinkAction resolve(const parser::LinkTarget& target) const;

@@ -100,8 +100,8 @@ struct ColorViewState {
     std::unique_ptr<SearchHud> hud;
     std::unique_ptr<wlx::runtime::interaction::InteractionEngine> interaction;
 
-    float scroll_y = 0;
-    float max_scroll_y = 0;
+    double scroll_y = 0;
+    double max_scroll_y = 0;
 
     // Cached file content (avoids re-reading on resize)
     std::string cached_raw_utf8;
@@ -744,12 +744,12 @@ static void scroll_to_match(ColorViewState* vs, const SearchMatch& m) {
         // The match's line may not be materialized; center it arithmetically.
         // The window slides + the highlight paints on the repaint.
         if (m.block_index < 0 || m.block_index >= vs->layout->grid_line_count) return;
-        const float line_top =
+        const double line_top =
             (m.block_index < static_cast<int>(vs->layout->line_tops.size()))
                 ? vs->layout->line_tops[static_cast<size_t>(m.block_index)]
-                : 0.0f;
+                : 0.0;
         const float viewport_h = vs->renderer ? vs->renderer->dip_height() : 100.0f;
-        vs->scroll_y = std::clamp(line_top - viewport_h * 0.33f, 0.0f, vs->max_scroll_y);
+        vs->scroll_y = std::clamp(line_top - viewport_h * 0.33f, 0.0, vs->max_scroll_y);
         InvalidateRect(vs->hwnd, nullptr, FALSE);
         return;
     }
@@ -1022,8 +1022,8 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             si.cbSize = sizeof(si);
             si.fMask = SIF_TRACKPOS;
             GetScrollInfo(hwnd, SB_VERT, &si);
-            vs->scroll_y = std::clamp(static_cast<float>(si.nTrackPos),
-                                      0.0f, vs->max_scroll_y);
+            vs->scroll_y = std::clamp(static_cast<double>(si.nTrackPos),
+                                      0.0, vs->max_scroll_y);
             update_scrollbar(vs);  // or the thumb snaps back when released
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
@@ -1062,7 +1062,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             // No-op for wrap docs.
             ensure_grid_window(vs);
             float doc_x = px;
-            float doc_y = py + vs->scroll_y;
+            double doc_y = py + vs->scroll_y;
 
             auto pos = hit_test_position(*vs->layout, doc_x, doc_y);
             if (pos.valid() && pos != vs->sel_active) {
@@ -1080,7 +1080,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                     : static_cast<float>(GET_X_LPARAM(lp));
             float py = vs->renderer ? vs->renderer->pixel_to_dip_y(static_cast<float>(GET_Y_LPARAM(lp)))
                                     : static_cast<float>(GET_Y_LPARAM(lp));
-            float doc_y = py + vs->scroll_y;
+            double doc_y = py + vs->scroll_y;
 
             // URL hit: switch to hand cursor and bail early.
             if (vs->interaction) {
@@ -1092,10 +1092,11 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
 
             bool over_text = false;
+            const float block_y = static_cast<float>(doc_y - vs->layout->origin_y);
             for (auto& block : vs->layout->blocks) {
-                if (block.rect.top > doc_y) break;   // blocks are Y-ordered: nothing below can hit
+                if (block.rect.top > block_y) break;   // blocks are Y-ordered: nothing below can hit
                 if (block.text_runs.empty()) continue;
-                if (doc_y >= block.rect.top && doc_y <= block.rect.bottom &&
+                if (block_y >= block.rect.top && block_y <= block.rect.bottom &&
                     px >= block.rect.left && px <= block.rect.right) {
                     over_text = true;
                     break;
@@ -1114,7 +1115,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                 : static_cast<float>(GET_X_LPARAM(lp));
         float py = vs->renderer ? vs->renderer->pixel_to_dip_y(static_cast<float>(GET_Y_LPARAM(lp)))
                                 : static_cast<float>(GET_Y_LPARAM(lp));
-        float doc_y = py + vs->scroll_y;
+        double doc_y = py + vs->scroll_y;
 
         // URL click: open in browser and bail before starting a selection drag.
         if (vs->interaction) {
@@ -1166,7 +1167,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                     : static_cast<float>(GET_X_LPARAM(lp));
             float py = vs->renderer ? vs->renderer->pixel_to_dip_y(static_cast<float>(GET_Y_LPARAM(lp)))
                                     : static_cast<float>(GET_Y_LPARAM(lp));
-            float doc_y = py + vs->scroll_y;
+            double doc_y = py + vs->scroll_y;
             auto pos = hit_test_position(*vs->layout, px, doc_y);
             if (pos.valid()) vs->sel_active = pos;
         }
@@ -1184,7 +1185,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                 : static_cast<float>(GET_X_LPARAM(lp));
         float py = vs->renderer ? vs->renderer->pixel_to_dip_y(static_cast<float>(GET_Y_LPARAM(lp)))
                                 : static_cast<float>(GET_Y_LPARAM(lp));
-        float doc_y = py + vs->scroll_y;
+        double doc_y = py + vs->scroll_y;
 
         auto pos = hit_test_position(*vs->layout, px, doc_y);
         if (pos.valid()) {
@@ -1233,7 +1234,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // the window center and skip the link hit-test — (-1,-1) doc coords miss
         // every block, and there is no meaningful point to test.
         float ctx_doc_x = -1.0f;
-        float ctx_doc_y = -1.0f;
+        double ctx_doc_y = -1.0f;
         if (screen_pt.x == -1 && screen_pt.y == -1) {
             RECT rc;
             GetClientRect(hwnd, &rc);
@@ -1334,7 +1335,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (vs->layout) {
                 float doc_x = vs->renderer ? vs->renderer->pixel_to_dip_x(static_cast<float>(pt.x))
                                            : static_cast<float>(pt.x);
-                float doc_y = client_y + vs->scroll_y;
+                double doc_y = client_y + vs->scroll_y;
                 auto pos = hit_test_position(*vs->layout, doc_x, doc_y);
                 if (pos.valid()) vs->sel_active = pos;
             }
@@ -1789,7 +1790,7 @@ int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) try {
     case lc_setpercent: {
         if (vs->layout && vs->max_scroll_y > 0) {
             float pct = static_cast<float>(Parameter) / 100.0f;
-            vs->scroll_y = std::clamp(pct * vs->max_scroll_y, 0.0f, vs->max_scroll_y);
+            vs->scroll_y = std::clamp(pct * vs->max_scroll_y, 0.0, vs->max_scroll_y);
             update_scrollbar(vs);
             InvalidateRect(vs->hwnd, nullptr, FALSE);
         }

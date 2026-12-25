@@ -41,16 +41,17 @@ void scroll_to_match(V& v, const wlx::runtime::search::SearchMatch& m) {
 
     const auto& block = v.layout->blocks[static_cast<size_t>(slot)];
     const float viewport_h = v.renderer ? v.renderer->dip_height() : 100.0f;
-    const float block_top = block.rect.top;
-    const float block_bot = block.rect.bottom;
+    const double origin = v.layout->origin_y;
+    const double block_top = origin + block.rect.top;
+    const double block_bot = origin + block.rect.bottom;
 
     if (block_top >= v.scroll_y && block_bot <= v.scroll_y + viewport_h) {
         // Block already fully visible — but match may still be off-screen
         // in a tall block. Fall through to the precision pass below.
     } else {
         // Center the block vertically first.
-        const float target = block_top - (viewport_h - (block_bot - block_top)) * 0.5f;
-        v.scroll_y = std::clamp(target, 0.0f, v.max_scroll_y);
+        const double target = block_top - (viewport_h - (block_bot - block_top)) * 0.5f;
+        v.scroll_y = std::clamp(target, 0.0, v.max_scroll_y);
     }
 
     // Precision pass: hit-test the match's first rect. If the match is still
@@ -83,11 +84,11 @@ void scroll_to_match(V& v, const wlx::runtime::search::SearchMatch& m) {
             metrics.data(), required, &actual);
         if (actual == 0) break;
 
-        const float match_top = metrics[0].top;
-        const float match_bot = metrics[0].top + metrics[0].height;
+        const double match_top = origin + metrics[0].top;
+        const double match_bot = match_top + metrics[0].height;
         if (match_top < v.scroll_y || match_bot > v.scroll_y + viewport_h) {
             v.scroll_y = std::clamp(match_top - viewport_h * 0.33f,
-                                     0.0f, v.max_scroll_y);
+                                     0.0, v.max_scroll_y);
         }
         break;
     }
