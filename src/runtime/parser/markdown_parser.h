@@ -50,6 +50,13 @@ private:
 
     // True between MD_BLOCK_HTML enter/leave; raw HTML text is dropped there
     bool in_html_block_ = false;
+
+    // Containers entered past kMaxBlockDepth and therefore not in the tree
+    // (their content lands in the deepest kept container).
+    int suppressed_containers_ = 0;
+    // The kept container's last child is a paragraph synthesized for loose
+    // inlines of a suppressed container and may take more of them.
+    bool flat_paragraph_open_ = false;
 };
 
 }  // namespace wlx::runtime::parser

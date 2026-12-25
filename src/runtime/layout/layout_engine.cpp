@@ -469,17 +469,15 @@ void LayoutEngine::layout_list_item(const BlockNode& node, float& y, float left,
     }
 
     // For loose lists, node.inlines is empty and content is in child Paragraphs.
-    // Use the first child paragraph's inlines for the bullet line.
+    // Use a leading child paragraph's inlines for the bullet line. Only the
+    // first child qualifies: pulling a later one up would render it above the
+    // heading / code fence / table it follows.
     const std::vector<InlineNode>* first_inlines = &node.inlines;
     size_t first_child_consumed = node.children.size();  // sentinel: none consumed
-    if (node.inlines.empty()) {
-        for (size_t i = 0; i < node.children.size(); i++) {
-            if (node.children[i].type == BlockType::Paragraph) {
-                first_inlines = &node.children[i].inlines;
-                first_child_consumed = i;
-                break;
-            }
-        }
+    if (node.inlines.empty() && !node.children.empty() &&
+        node.children[0].type == BlockType::Paragraph) {
+        first_inlines = &node.children[0].inlines;
+        first_child_consumed = 0;
     }
 
     // Layout inline content

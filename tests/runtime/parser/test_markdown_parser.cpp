@@ -1,6 +1,11 @@
 #include <doctest/doctest.h>
 #include "runtime/parser/markdown_parser.h"
 
+#include <algorithm>
+#include <cstring>
+#include <string>
+#include <vector>
+
 using namespace wlx::runtime::parser;
 
 // Helper: parse a string literal (auto-computes length)
@@ -577,4 +582,64 @@ TEST_CASE("Inline raw HTML still renders as literal text") {
     std::wstring all;
     for (auto& n : doc.blocks[0].inlines) all += n.text;
     CHECK(all == L"a <b>c</b> d");
+}
+
+namespace {
+
+int tree_depth(const std::vector<BlockNode>& blocks) {
+    int deepest = 0;
+    for (auto& b : blocks) deepest = std::max(deepest, 1 + tree_depth(b.children));
+    return deepest;
+}
+
+std::wstring all_text(const std::vector<BlockNode>& blocks) {
+    std::wstring out;
+    for (auto& b : blocks) {
+        for (auto& n : b.inlines) out += n.text;
+        out += L"|" + all_text(b.children);
+    }
+    return out;
+}
+
+}  // namespace
+
+// Layout and ~BlockNode recurse over the tree, so an unbounded depth overflows
+// the host's stack: a 3 KB line of "- " used to kill Total Commander.
+TEST_CASE("Deeply nested containers are flattened to a bounded depth") {
+    for (const char* marker : {"- ", "> ", "1. ", "- > "}) {
+        CAPTURE(marker);
+        std::string md;
+        for (int i = 0; i < 700; i++) md += marker;
+        md += "deep text\n\nafter\n";
+        auto doc = parse(md.c_str());
+        CHECK(tree_depth(doc.blocks) <= 40);
+        CHECK(all_text(doc.blocks).find(L"deep text") != std::wstring::npos);
+        REQUIRE(!doc.blocks.empty());
+        CHECK(doc.blocks.back().type == BlockType::Paragraph);
+        CHECK(all_text(doc.blocks).find(L"after") != std::wstring::npos);
+    }
+}
+
+TEST_CASE("Flattened list items keep their text in separate paragraphs, in order") {
+    std::string md;
+    for (int i = 0; i < 100; i++)
+        md += std::string(static_cast<size_t>(i) * 2, ' ') + "- item" + std::to_string(i) + "\n";
+    md += std::string(200, ' ') + "```\n" + std::string(200, ' ') + "code\n" +
+          std::string(200, ' ') + "```\n";
+    auto doc = parse(md.c_str());
+    const std::wstring text = all_text(doc.blocks);
+    size_t pos = 0;
+    for (int i = 0; i < 100; i++) {
+        CAPTURE(i);
+        pos = text.find(L"item" + std::to_wstring(i) + L"|", pos);
+        REQUIRE(pos != std::wstring::npos);
+    }
+    CHECK(text.find(L"code", pos) != std::wstring::npos);
+}
+
+TEST_CASE("Ordinary nesting is not flattened") {
+    std::string md;
+    for (int i = 0; i < 12; i++)
+        md += std::string(static_cast<size_t>(i) * 2, ' ') + "- x\n";
+    CHECK(tree_depth(parse(md.c_str()).blocks) == 24);  // List + ListItem per level
 }

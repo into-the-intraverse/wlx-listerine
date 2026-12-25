@@ -11,6 +11,21 @@
 
 namespace wlx::runtime::parser {
 
+namespace {
+
+// Deepest List/ListItem/BlockQuote chain kept in the tree (a list level takes
+// two nodes). Layout and ~BlockNode recurse per level on the host's UI-thread
+// stack, so untrusted input must not control the depth. Every level also
+// indents: 32 nodes (16 list levels or 32 quotes) take ~400-500 DIP by default,
+// which leaves room for the text unless the window is narrower than that.
+constexpr size_t kMaxBlockDepth = 32;
+
+bool is_container(MD_BLOCKTYPE type) {
+    return type == MD_BLOCK_UL || type == MD_BLOCK_OL ||
+           type == MD_BLOCK_LI || type == MD_BLOCK_QUOTE;
+}
+
+}  // namespace
 
 // --------------- static callbacks ---------------
 
@@ -143,14 +158,36 @@ void MarkdownParser::add_inline(InlineNode node) {
         node.link = pending_link_;
     }
 
-    if (!block_stack_.empty()) {
-        block_stack_.back()->inlines.push_back(std::move(node));
+    if (block_stack_.empty()) return;
+    BlockNode& top = *block_stack_.back();
+    if (suppressed_containers_ > 0 &&
+        (top.type == BlockType::ListItem || top.type == BlockType::TaskList ||
+         top.type == BlockType::BlockQuote)) {
+        // Loose text of a suppressed container: the kept container may not
+        // render its own inlines (BlockQuote), and would merge separate items.
+        if (!flat_paragraph_open_) {
+            top.children.emplace_back();  // defaults to BlockType::Paragraph
+            flat_paragraph_open_ = true;
+        }
+        top.children.back().inlines.push_back(std::move(node));
+        return;
     }
+    top.inlines.push_back(std::move(node));
 }
 
 // --------------- block handlers ---------------
 
 void MarkdownParser::enter_block(MD_BLOCKTYPE type, void* detail) {
+    flat_paragraph_open_ = false;
+    // An LI is only ever suppressed together with its list, so a kept List
+    // always has its items.
+    if (is_container(type) &&
+        (suppressed_containers_ > 0 ||
+         (type != MD_BLOCK_LI && block_stack_.size() >= kMaxBlockDepth))) {
+        suppressed_containers_++;
+        return;
+    }
+
     switch (type) {
     case MD_BLOCK_DOC:
         // no-op: document is implicit
@@ -261,6 +298,12 @@ void MarkdownParser::enter_block(MD_BLOCKTYPE type, void* detail) {
 }
 
 void MarkdownParser::leave_block(MD_BLOCKTYPE type, void* /*detail*/) {
+    flat_paragraph_open_ = false;
+    if (is_container(type) && suppressed_containers_ > 0) {
+        suppressed_containers_--;
+        return;
+    }
+
     switch (type) {
     case MD_BLOCK_DOC:
     case MD_BLOCK_THEAD:
@@ -527,6 +570,8 @@ Document MarkdownParser::parse(const char* markdown, size_t length) {
     code_depth_ = 0;
     pending_link_ = std::nullopt;
     in_html_block_ = false;
+    suppressed_containers_ = 0;
+    flat_paragraph_open_ = false;
 
     MD_PARSER parser = {};
     parser.abi_version = 0;

@@ -404,3 +404,43 @@ TEST_CASE("layout_heading - inline link produces an interactive span") {
     CHECK(span.rect.top    >= blk.rect.top);
     CHECK(span.rect.bottom <= blk.rect.bottom);
 }
+
+static size_t first_block_with(const LayoutDocument& layout, const wchar_t* text) {
+    for (size_t i = 0; i < layout.blocks.size(); ++i)
+        for (auto& run : layout.blocks[i].text_runs)
+            if (run.text.find(text) != std::wstring::npos) return i;
+    return std::wstring::npos;
+}
+
+TEST_CASE("List item: a paragraph after a heading or fence is not pulled above it") {
+    auto factory = create_dwrite_factory();
+    REQUIRE(factory);
+
+    std::string deep;  // the same shape produced by flattened containers
+    for (int i = 0; i < 31; i++) deep += "> ";
+    for (const std::string& md : {std::string("- # first\n\n  second"),
+                                  std::string("- ```\n  first\n  ```\n\n  second"),
+                                  deep + "- - # first\n" + deep + "  - second"}) {
+        CAPTURE(md);
+        auto layout = do_layout(factory.Get(), parse(md.c_str()));
+        const size_t a = first_block_with(layout, L"first");
+        const size_t b = first_block_with(layout, L"second");
+        REQUIRE(a != std::wstring::npos);
+        REQUIRE(b != std::wstring::npos);
+        CHECK(a < b);
+    }
+}
+
+TEST_CASE("Text nested deeper than the container cap is still laid out") {
+    auto factory = create_dwrite_factory();
+    REQUIRE(factory);
+
+    for (const char* marker : {"> ", "- "}) {
+        CAPTURE(marker);
+        std::string md;
+        for (int i = 0; i < 300; i++) md += marker;
+        md += "deep";
+        auto layout = do_layout(factory.Get(), parse(md.c_str()), 640.0f);
+        CHECK(first_block_with(layout, L"deep") != std::wstring::npos);
+    }
+}
