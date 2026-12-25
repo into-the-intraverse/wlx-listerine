@@ -8,6 +8,9 @@ namespace wlx::runtime::io {
 // instead of trying to buffer them (a DWORD-sized ReadFile couldn't anyway).
 constexpr uint64_t kMaxReadBytes = 1ull << 30;  // 1 GiB
 
+// Anything less fails on files another program holds open (logs, open documents).
+constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
 std::optional<std::string> FileService::read_bytes(const wchar_t* path, FileIdentity& out_identity) {
     out_identity.path = path;
     out_identity.size = 0;
@@ -16,7 +19,7 @@ std::optional<std::string> FileService::read_bytes(const wchar_t* path, FileIden
     HANDLE hFile = CreateFileW(
         path,
         GENERIC_READ,
-        FILE_SHARE_READ,
+        kShareAll,
         nullptr,
         OPEN_EXISTING,
         FILE_ATTRIBUTE_NORMAL,
@@ -51,8 +54,9 @@ std::optional<std::string> FileService::read_bytes(const wchar_t* path, FileIden
     BOOL ok = ReadFile(hFile, buffer.data(), file_size, &bytes_read, nullptr);
     CloseHandle(hFile);
 
-    if (!ok || bytes_read != file_size)
+    if (!ok)
         return std::nullopt;
+    buffer.resize(bytes_read);  // the writer may have truncated the file meanwhile
 
     return buffer;
 }
@@ -191,7 +195,7 @@ std::optional<FileIdentity> FileService::identity(const wchar_t* path) {
     HANDLE hFile = CreateFileW(
         path,
         GENERIC_READ,
-        FILE_SHARE_READ,
+        kShareAll,
         nullptr,
         OPEN_EXISTING,
         FILE_ATTRIBUTE_NORMAL,

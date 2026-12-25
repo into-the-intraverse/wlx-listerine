@@ -220,3 +220,22 @@ TEST_CASE("read returns nullopt when the file cannot be opened") {
     CloseHandle(h);
     std::remove(path);
 }
+
+TEST_CASE("a file another program holds open for writing can be read") {
+    const wchar_t* path = L"test_data/temp_test_shared.txt";
+    HANDLE h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    DWORD written = 0;
+    WriteFile(h, "log", 3, &written, nullptr);
+
+    FileService fs;
+    auto result = fs.read(path);
+    auto id = fs.identity(path);
+    CloseHandle(h);
+    DeleteFileW(path);
+
+    REQUIRE(result.has_value());
+    CHECK(result->raw_utf8 == "log");
+    CHECK(id.has_value());
+}
