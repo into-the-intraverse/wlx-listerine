@@ -1,6 +1,8 @@
 #include "runtime/render/render_engine.h"
 
 #include <algorithm>
+#include <tuple>
+#include <utility>
 
 namespace wlx::runtime::render {
 
@@ -295,7 +297,7 @@ HRESULT RenderEngine::paint(LayoutDocument& layout, float scroll_y,
         paint_block_decoration(block, 0);
         paint_indent_guides(block, 0);
         paint_bullet(block, 0);
-        paint_text_runs(block, 0);
+        paint_text_runs(block, scroll_y);
         paint_whitespace_markers(block, 0);
         paint_copy_button(block, line_base + block_idx, 0);
     }
@@ -522,7 +524,33 @@ void RenderEngine::paint_inline_code_bg(const LayoutBlock& block, float offset_y
     }
 }
 
-void RenderEngine::paint_text_runs(const LayoutBlock& block, float offset_y) {
+namespace {
+
+// IDWriteTextLayout keeps drawing effects in a list it walks on every
+// SetDrawingEffect, so coloring n ranges costs O(n^2). Up to this many ranges
+// that is a few ms (left-to-right text) and all of them are applied; past it
+// (minified one-line files, huge code fences) only the visible ones are.
+constexpr size_t kMaxEagerColorRanges = 2000;
+
+// Text positions [first, last) of `layout` that can show inside `view` (in
+// layout coordinates). Padded, because hit-testing maps a visual corner to one
+// text position, which bidi text can place away from its neighbors.
+std::pair<UINT32, UINT32> visible_text_range(IDWriteTextLayout* layout, UINT32 text_length,
+                                             const D2D1_RECT_F& view) {
+    constexpr UINT32 kPad = 512;
+    BOOL trailing = FALSE, inside = FALSE;
+    DWRITE_HIT_TEST_METRICS lo{}, hi{};
+    if (FAILED(layout->HitTestPoint(view.left, view.top, &trailing, &inside, &lo)) ||
+        FAILED(layout->HitTestPoint(view.right, view.bottom, &trailing, &inside, &hi)))
+        return {0, text_length};
+    const UINT32 first = std::min(lo.textPosition, hi.textPosition);
+    const UINT32 last = std::max(lo.textPosition + lo.length, hi.textPosition + hi.length);
+    return {first > kPad ? first - kPad : 0, std::min(text_length, last + kPad)};
+}
+
+}  // namespace
+
+void RenderEngine::paint_text_runs(const LayoutBlock& block, float scroll_y) {
     for (auto& run : block.text_runs) {
         if (!run.layout) continue;
 
@@ -534,14 +562,27 @@ void RenderEngine::paint_text_runs(const LayoutBlock& block, float offset_y) {
         // strikethrough) are NOT applied here — every layout builder sets them
         // at IDWriteTextLayout creation time, before height measurement, so
         // styled glyphs never rewrap or shift after the block was measured.
+        const auto text_length = static_cast<UINT32>(run.text.size());
+        UINT32 first = 0, last = text_length;
+        if (run.color_ranges.size() > kMaxEagerColorRanges) {
+            // Drop the previous frame's effects: they would pile up while
+            // scrolling and may hold brushes of a discarded render target.
+            run.layout->SetDrawingEffect(nullptr, {0, text_length});
+            const D2D1_RECT_F view = {
+                -run.rect.left, scroll_y - run.rect.top,
+                dip_width() - run.rect.left, scroll_y + dip_height() - run.rect.top};
+            std::tie(first, last) =
+                visible_text_range(run.layout.Get(), text_length, view);
+        }
         for (auto& cr : run.color_ranges) {
+            if (cr.start >= last || cr.start + cr.length <= first) continue;
             DWRITE_TEXT_RANGE range = {cr.start, cr.length};
             if (auto* cr_brush = get_brush(cr.color)) {
                 run.layout->SetDrawingEffect(cr_brush, range);
             }
         }
 
-        D2D1_POINT_2F origin = D2D1::Point2F(run.rect.left, run.rect.top + offset_y);
+        D2D1_POINT_2F origin = D2D1::Point2F(run.rect.left, run.rect.top);
 
         rt_->DrawTextLayout(
             origin, run.layout.Get(), brush,

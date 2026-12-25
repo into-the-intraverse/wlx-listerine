@@ -13,6 +13,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -387,3 +388,20 @@ TEST_CASE("modifiers: URL underline is set on the layout at materialize") {
     CHECK(underline == TRUE);
 }
 
+
+TEST_CASE("layout_source - URL decorations on one line are bounded") {
+    // Each decorated URL costs O(line) in DirectWrite; a one-line JSON dump
+    // with 20k URLs used to freeze the UI thread.
+    auto dwrite = create_dwrite_factory();
+    REQUIRE(dwrite);
+    std::wstring line;
+    for (int i = 0; i < 3000; ++i) line += L"\"http://a.b/c\",";
+    const auto t0 = std::chrono::steady_clock::now();
+    auto doc = run_layout(dwrite.Get(), line);
+    materialize_all(doc);
+    const double ms = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - t0).count();
+    MESSAGE("3000 URLs on one line: " << ms << " ms");
+    CHECK(ms < 3000.0);  // one relayout per URL took ~7 s
+    CHECK(count_external_url_spans(doc) == 500);
+}

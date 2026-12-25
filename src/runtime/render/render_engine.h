@@ -68,7 +68,7 @@ private:
     void paint_bullet(const layout::LayoutBlock& block, float offset_y);
     void paint_line_numbers(const layout::LayoutDocument& layout, float scroll_y);
     void paint_goto_prompt(const std::wstring& input, int total);
-    void paint_text_runs(const layout::LayoutBlock& block, float offset_y);
+    void paint_text_runs(const layout::LayoutBlock& block, float scroll_y);
     void paint_selection_highlight(const layout::LayoutBlock& block, int block_index,
                                    float offset_y, layout::TextPosition sel_start, layout::TextPosition sel_end);
     void paint_search_highlights(const layout::LayoutBlock& block, int block_index,

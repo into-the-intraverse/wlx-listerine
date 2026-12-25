@@ -92,3 +92,12 @@ TEST_CASE("lexilla highlighter: unknown lexer name returns no spans") {
     bogus.style_scopes = {{0, "comment"}};
     CHECK(lexilla::highlight(bogus, "int x;", thm).empty());
 }
+
+TEST_CASE("lexilla highlighter: incomplete macro invocation in #if does not crash") {
+    // LexCPP before 5.5.5 reads past its token vector here when
+    // lexer.cpp.track.preprocessor is on (shipped that way in 1.11.0).
+    const auto* spec = lexilla::lexer_spec_for("cpp");
+    REQUIRE(spec != nullptr);
+    const std::string src = "#define MULTIPLY(a,b) a*b\n#if MULTIPLY(\nint x;\n#endif\n";
+    CHECK(lexilla::lex(*spec, src).styles.size() == src.size());
+}

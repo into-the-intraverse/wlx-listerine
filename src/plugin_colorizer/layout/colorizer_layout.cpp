@@ -256,6 +256,13 @@ std::vector<ColorRange> build_color_ranges(
 // so grid_window.cpp shares it. It is heap-allocated and captured by the
 // LayoutDocument::materialize_block closure so it outlives layout_source().
 
+// DirectWrite walks a per-layout list for every range it is given, so n
+// decorated ranges on one line cost O(n^2) on the UI thread. Past these limits
+// (only reached by generated one-line files) the rest of the line keeps its
+// colors but gets no bold/italic, and its URLs are not clickable.
+constexpr size_t kMaxStyledRangesPerLine = 2000;
+constexpr size_t kMaxUrlsPerLine = 500;
+
 // Build the IDWriteTextLayout for one line and report its measured height
 // (== line_height for the no-wrap grid; can exceed it when word-wrap is on).
 // Syntax font modifiers from `color_ranges` are applied here, BEFORE
@@ -277,8 +284,10 @@ ComPtr<IDWriteTextLayout> create_line_layout(
     }
     out_height = ctx.line_height;
     if (text_layout) {
+        size_t styled = 0;
         for (const ColorRange& cr : color_ranges) {
             if (cr.modifiers == 0) continue;
+            if (++styled > kMaxStyledRangesPerLine) break;
             DWRITE_TEXT_RANGE range = {cr.start, cr.length};
             if (cr.modifiers & MOD_BOLD)          text_layout->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
             if (cr.modifiers & MOD_ITALIC)        text_layout->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range);
@@ -313,6 +322,7 @@ void apply_line_decorations(
     // to link color + underline, plus one InteractiveSpan per pixel-row covered.
     if (!expanded.empty() && expanded.find(L':') != std::wstring::npos) {
         auto url_matches = wlx::runtime::interaction::scan_urls(expanded);
+        if (url_matches.size() > kMaxUrlsPerLine) url_matches.resize(kMaxUrlsPerLine);
         for (const auto& um : url_matches) {
             int len = um.end - um.start;
             if (len <= 0) continue;
@@ -329,6 +339,12 @@ void apply_line_decorations(
             // the underline here.
             DWRITE_TEXT_RANGE url_range = {link_cr.start, link_cr.length};
             text_layout->SetUnderline(TRUE, url_range);
+        }
+        // Separate pass: hit-testing after a SetUnderline re-lays-out the whole
+        // line, so interleaving the two would pay that once per URL.
+        for (const auto& um : url_matches) {
+            int len = um.end - um.start;
+            if (len <= 0) continue;
 
             UINT32 hit_count = 0;
             text_layout->HitTestTextRange(

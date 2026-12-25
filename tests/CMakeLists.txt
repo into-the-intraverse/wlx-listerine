@@ -28,12 +28,14 @@ add_executable(tests
     runtime/search/test_search_counter_format.cpp
     runtime/search/test_search_hud_painter.cpp
     runtime/layout/test_lazy_layout.cpp
+    runtime/render/test_render_engine.cpp
 )
 
 target_link_libraries(tests PRIVATE
     wlx-core
     doctest::doctest
     comctl32
+    windowscodecs
 )
 
 add_executable(colorizer-tests
