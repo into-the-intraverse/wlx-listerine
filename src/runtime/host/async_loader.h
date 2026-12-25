@@ -64,7 +64,8 @@ inline bool should_adopt_result(const ViewLiveToken* result_token,
 
 // Pins THIS plugin module (the .wlx64 the linked code lives in) for process life,
 // so a detached worker never returns into unmapped code after FreeLibrary. Idempotent.
-void pin_plugin_module_once();
+// Returns false (traced) if Windows refused the pin.
+bool pin_plugin_module_once();
 
 // Spawn a detached worker that runs parse_fn(job) -> std::unique_ptr<Result>, then
 // PostMessages the raw Result* (ownership to the UI thread) via job->done_msg.

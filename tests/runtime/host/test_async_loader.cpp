@@ -271,3 +271,10 @@ TEST_CASE("spawn_parse_worker: closed bail post-parse (result built then freed l
     pump_until([] { return g_frees.load(std::memory_order_acquire) == 1; }, 500);
     CHECK(g_frees.load(std::memory_order_acquire) == 1);
 }
+
+TEST_CASE("pin_plugin_module_once really pins the module") {
+    // PIN combined with UNCHANGED_REFCOUNT is rejected by Windows (error 87),
+    // which left late workers free to return into unmapped code.
+    CHECK(pin_plugin_module_once());
+    CHECK(pin_plugin_module_once());  // idempotent
+}
