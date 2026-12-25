@@ -444,3 +444,31 @@ TEST_CASE("Text nested deeper than the container cap is still laid out") {
         CHECK(first_block_with(layout, L"deep") != std::wstring::npos);
     }
 }
+
+TEST_CASE("Text survives layouts too narrow for its indents and columns") {
+    auto factory = create_dwrite_factory();
+    REQUIRE(factory);
+
+    std::string table = "|", rule = "|", row = "|", nested;
+    for (int i = 0; i < 40; i++) {
+        table += "h|";
+        rule += "-|";
+        row += "c" + std::to_string(i) + "|";
+    }
+    for (int i = 0; i < 16; i++) nested += "- ";
+    for (float width : {500.0f, 60.0f, 10.0f}) {
+        CAPTURE(width);
+        auto cells = do_layout(factory.Get(), parse((table + "\n" + rule + "\n" + row).c_str()),
+                               width);
+        CHECK(first_block_with(cells, L"c39") != std::wstring::npos);
+
+        auto list = do_layout(factory.Get(), parse((nested + "deep").c_str()), width);
+        const size_t i = first_block_with(list, L"deep");
+        REQUIRE(i != std::wstring::npos);
+        if (width == 500.0f) CHECK(list.blocks[i].text_runs[0].rect.left <= 500.0f - 16 - 120);
+
+        auto quote = do_layout(factory.Get(), parse("> > > quoted\n\n```\nfence\n```"), width);
+        CHECK(first_block_with(quote, L"quoted") != std::wstring::npos);
+        CHECK(first_block_with(quote, L"fence") != std::wstring::npos);
+    }
+}

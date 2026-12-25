@@ -4,6 +4,8 @@
 #define NOMINMAX
 #endif
 
+#include <algorithm>
+
 namespace wlx::runtime::layout {
 
 using namespace wlx::runtime::parser;
@@ -56,7 +58,7 @@ InlineLayoutResult build_inline_layout(
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
     HRESULT hr = dwrite->CreateTextLayout(
         full_text.c_str(), static_cast<UINT32>(full_text.size()),
-        format, max_width, 100000.0f,
+        format, std::max(1.0f, max_width), 100000.0f,  // negative fails
         layout.GetAddressOf());
 
     if (FAILED(hr) || !layout) return result;

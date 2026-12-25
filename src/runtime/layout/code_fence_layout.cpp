@@ -20,7 +20,7 @@ CodeFenceLayoutResult build_code_fence_layout(
 
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
     dwrite->CreateTextLayout(in.code_text.c_str(), static_cast<UINT32>(in.code_text.size()),
-                             code_format, in.max_width, 100000.0f,
+                             code_format, std::max(1.0f, in.max_width), 100000.0f,
                              layout.GetAddressOf());
     if (!layout) return result;
 

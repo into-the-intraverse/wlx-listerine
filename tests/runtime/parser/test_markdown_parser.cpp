@@ -643,3 +643,17 @@ TEST_CASE("Ordinary nesting is not flattened") {
         md += std::string(static_cast<size_t>(i) * 2, ' ') + "- x\n";
     CHECK(tree_depth(parse(md.c_str()).blocks) == 24);  // List + ListItem per level
 }
+
+TEST_CASE("Tight list item: text after a child block keeps its place") {
+    auto doc = parse("1. run:\n   ```\n   code\n   ```\n   then stop\n2. next");
+    REQUIRE(doc.blocks.size() == 1);
+    REQUIRE(doc.blocks[0].children.size() == 2);
+    const auto& item = doc.blocks[0].children[0];
+    REQUIRE(item.inlines.size() == 1);
+    CHECK(item.inlines[0].text == L"run:");
+    REQUIRE(item.children.size() == 2);
+    CHECK(item.children[0].type == BlockType::CodeFence);
+    CHECK(item.children[1].type == BlockType::Paragraph);
+    REQUIRE(item.children[1].inlines.size() == 1);
+    CHECK(item.children[1].inlines[0].text == L"then stop");
+}

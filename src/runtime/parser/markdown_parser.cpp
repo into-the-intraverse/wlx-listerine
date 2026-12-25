@@ -16,8 +16,8 @@ namespace {
 // Deepest List/ListItem/BlockQuote chain kept in the tree (a list level takes
 // two nodes). Layout and ~BlockNode recurse per level on the host's UI-thread
 // stack, so untrusted input must not control the depth. Every level also
-// indents: 32 nodes (16 list levels or 32 quotes) take ~400-500 DIP by default,
-// which leaves room for the text unless the window is narrower than that.
+// indents: 32 nodes (16 list levels or 32 quotes) take ~400-500 DIP by default
+// (layout stops indenting once the text would get too narrow).
 constexpr size_t kMaxBlockDepth = 32;
 
 bool is_container(MD_BLOCKTYPE type) {
@@ -160,11 +160,15 @@ void MarkdownParser::add_inline(InlineNode node) {
 
     if (block_stack_.empty()) return;
     BlockNode& top = *block_stack_.back();
-    if (suppressed_containers_ > 0 &&
-        (top.type == BlockType::ListItem || top.type == BlockType::TaskList ||
-         top.type == BlockType::BlockQuote)) {
-        // Loose text of a suppressed container: the kept container may not
-        // render its own inlines (BlockQuote), and would merge separate items.
+    const bool is_item =
+        top.type == BlockType::ListItem || top.type == BlockType::TaskList;
+    if ((is_item && !top.children.empty()) ||
+        (suppressed_containers_ > 0 && (is_item || top.type == BlockType::BlockQuote))) {
+        // Text of a tight item after a child block (a code fence, a heading): the
+        // item's own inlines render above its children, so it needs a paragraph
+        // to stay in place. Same for loose text of a suppressed container: the
+        // kept container may not render its own inlines (BlockQuote), and would
+        // merge separate items.
         if (!flat_paragraph_open_) {
             top.children.emplace_back();  // defaults to BlockType::Paragraph
             flat_paragraph_open_ = true;

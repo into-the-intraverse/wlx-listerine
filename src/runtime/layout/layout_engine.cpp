@@ -14,6 +14,14 @@ namespace wlx::runtime::layout {
 using namespace wlx::runtime::parser;
 using namespace wlx::runtime::theme;
 
+// Nested lists and quotes stop indenting when less than this would be left for
+// the text, so deep nesting in a narrow window stays readable.
+constexpr float kMinTextWidth = 120.0f;
+
+static float limit_indent(float indented, float left, float right) {
+    return std::max(left, std::min(indented, right - kMinTextWidth));
+}
+
 static const float kHeadingSizes[] = {28.0f, 24.0f, 20.0f, 17.0f, 14.0f, 12.0f};
 
 LayoutEngine::LayoutEngine(IDWriteFactory* dwrite, const ThemeService& theme, bool dark_mode,
@@ -454,7 +462,7 @@ void LayoutEngine::layout_list(const BlockNode& node, float& y, float left, floa
 
 void LayoutEngine::layout_list_item(const BlockNode& node, float& y, float left, float right,
                                      int list_depth, bool ordered, int& counter) {
-    float indent = left + spacing_.list_indent * (list_depth + 1);
+    float indent = limit_indent(left + spacing_.list_indent * (list_depth + 1), left, right);
     float bullet_x = indent - spacing_.list_indent * 0.75f;
 
     // Bullet/number text
@@ -537,7 +545,7 @@ void LayoutEngine::layout_list_item(const BlockNode& node, float& y, float left,
 // ---------- blockquote ----------
 
 void LayoutEngine::layout_blockquote(const BlockNode& node, float& y, float left, float right) {
-    float quote_left = left + spacing_.quote_indent;
+    float quote_left = limit_indent(left + spacing_.quote_indent, left, right);
 
     float start_y = y;
 
@@ -642,7 +650,9 @@ void LayoutEngine::layout_table(const BlockNode& node, float& y, float left, flo
 
     int col_count = node.table_columns > 0 ? node.table_columns : 1;
     float table_width = right - left;
-    float col_width = table_width / static_cast<float>(col_count);
+    float col_width = std::max(1.0f, table_width / static_cast<float>(col_count));
+    // Many columns in a narrow window: give up padding before text width.
+    const float cell_pad = std::min(spacing_.code_padding, col_width / 4.0f);
 
     for (auto& row : node.children) {
         if (row.type != BlockType::TableRow) continue;
@@ -662,7 +672,7 @@ void LayoutEngine::layout_table(const BlockNode& node, float& y, float left, flo
         for (auto& cell : row.children) {
             if (cell.type != BlockType::TableCell || col >= col_count) break;
 
-            float cell_width = col_width - spacing_.code_padding * 2;
+            float cell_width = col_width - cell_pad * 2;
             // Header cells bold via force_bold, and column alignment goes in as
             // a parameter, so span/code-bg rects (and the measured height)
             // reflect the final glyph positions — same as headings.
@@ -690,7 +700,7 @@ void LayoutEngine::layout_table(const BlockNode& node, float& y, float left, flo
         for (auto& cb : cells_built) {
             auto& tlr = cb.tlr;
             float cell_left = left + col * col_width;
-            float cell_x = cell_left + spacing_.code_padding;
+            float cell_x = cell_left + cell_pad;
             float cell_y = y + spacing_.code_padding;
 
             LayoutBlock lb;
@@ -703,7 +713,7 @@ void LayoutEngine::layout_table(const BlockNode& node, float& y, float left, flo
                 TextRun run;
                 run.text = std::move(tlr.full_text);
                 run.rect = D2D1::RectF(cell_x, cell_y,
-                                       cell_x + (col_width - spacing_.code_padding * 2),
+                                       cell_x + (col_width - cell_pad * 2),
                                        cell_y + tlr.height);
                 run.layout = tlr.layout;
                 run.color = colors_.text;
@@ -726,7 +736,7 @@ void LayoutEngine::layout_table(const BlockNode& node, float& y, float left, flo
             // Eager cell -> make its layout evictable (alignment must match the
             // measuring-pass build, hence carried via CellBuild).
             if (tlr.layout)
-                set_eager_inline_recipe(cb.inlines, col_width - spacing_.code_padding * 2,
+                set_eager_inline_recipe(cb.inlines, col_width - cell_pad * 2,
                                         colors_.text, cb.is_header, nullptr, cb.alignment);
             col++;
         }
