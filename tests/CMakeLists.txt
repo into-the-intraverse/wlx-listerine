@@ -13,6 +13,7 @@ add_executable(tests
     runtime/layout/test_inline_layout.cpp
     runtime/layout/test_utf8_offset_map.cpp
     runtime/interaction/test_interaction_engine.cpp
+    runtime/interaction/test_percent_decode.cpp
     runtime/interaction/test_text_selection.cpp
     runtime/interaction/test_url_scanner.cpp
     runtime/search/test_search_engine.cpp

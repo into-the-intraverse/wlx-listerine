@@ -33,11 +33,16 @@ public:
     // Non-const: the renderer may lazily materialize visible blocks
     // (layout.materialize_block) before drawing them.
     // Returns the EndDraw HRESULT (D2DERR_RECREATE_TARGET also sets
-    // needs_recreate()). Interactive hosts may ignore it; offscreen tools
+    // needs_recreate()). Interactive hosts must repaint later; offscreen tools
     // must fail on FAILED(hr) or they save a corrupt bitmap.
     HRESULT paint(layout::LayoutDocument& layout, float scroll_y,
                   layout::TextPosition sel_start = {}, layout::TextPosition sel_end = {},
                   const std::wstring* goto_input = nullptr, int goto_total = 0);
+
+    // Clears the target and shows `text` (may be empty) instead of a document:
+    // the frame painted while a load is in flight or after it failed. Same
+    // result and device-loss handling as paint().
+    HRESULT paint_message(const std::wstring& text);
 
     void set_dark_mode(bool dark);
     void set_hovered_code_block(int index) { hovered_code_block_ = index; }

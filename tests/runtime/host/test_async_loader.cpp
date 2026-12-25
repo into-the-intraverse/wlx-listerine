@@ -81,6 +81,7 @@ std::atomic<int> g_frees{0};
 struct TestResult {
     uint64_t generation = 0;
     std::shared_ptr<ViewLiveToken> live;
+    bool failed = false;
     int value = 0;
     ~TestResult() { g_frees.fetch_add(1, std::memory_order_acq_rel); }
 };
@@ -90,6 +91,7 @@ struct Outcome {
     bool adopted = false;
     bool rejected = false;
     int adopted_value = 0;
+    bool adopted_failed = false;
 };
 Outcome g_outcome;
 
@@ -109,6 +111,7 @@ LRESULT CALLBACK test_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                                 g_test_view_token.get(), g_test_current_gen)) {
             g_outcome.adopted = true;
             g_outcome.adopted_value = res->value;
+            g_outcome.adopted_failed = res->failed;
         } else {
             g_outcome.rejected = true;
         }
@@ -277,4 +280,28 @@ TEST_CASE("pin_plugin_module_once really pins the module") {
     // which left late workers free to return into unmapped code.
     CHECK(pin_plugin_module_once());
     CHECK(pin_plugin_module_once());  // idempotent
+}
+
+TEST_CASE("spawn_parse_worker: an exception in the worker becomes a failed result") {
+    reset_globals();
+    TestWindow win;
+
+    auto live = std::make_shared<ViewLiveToken>();
+    live->generation = 7;
+    g_test_view_token = live;
+    g_test_current_gen = 7;
+
+    auto job = std::make_unique<ParseJob>();
+    job->generation = 7;
+    job->live = live;
+    job->hwnd = win.hwnd;
+    job->done_msg = kDone;
+
+    spawn_parse_worker<TestResult>(std::move(job),
+        [](const ParseJob&) -> std::unique_ptr<TestResult> { throw std::bad_alloc(); });
+
+    REQUIRE(pump_until([] { return g_outcome.adopted || g_outcome.rejected; }, 3000));
+    CHECK(g_outcome.adopted);
+    CHECK(g_outcome.adopted_failed);
+    CHECK(g_frees.load(std::memory_order_acquire) == 1);
 }

@@ -113,6 +113,7 @@ void HostIntegration<V>::attach(V* vs, HWND parent_hint) {
 
 template <HostView V>
 void HostIntegration<V>::detach(V* vs) {
+    if (views_.erase(vs->hwnd) == 0) return;  // never attached
     if (vs->subclass_target) {
         auto it = parent_refcount_.find(vs->subclass_target);
         if (it != parent_refcount_.end() && --it->second <= 0) {
@@ -120,7 +121,6 @@ void HostIntegration<V>::detach(V* vs) {
             parent_refcount_.erase(it);
         }
     }
-    views_.erase(vs->hwnd);
     if (hook_refcount_ > 0 && --hook_refcount_ == 0 && msg_hook_) {
         UnhookWindowsHookEx(msg_hook_);
         msg_hook_ = nullptr;

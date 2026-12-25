@@ -1,4 +1,5 @@
 #include "runtime/interaction/interaction_engine.h"
+#include "runtime/interaction/percent_decode.h"
 #include <cwctype>
 
 namespace wlx::runtime::interaction {
@@ -49,7 +50,7 @@ InteractionEngine::LinkAction InteractionEngine::resolve(const LinkTarget& targe
 
     switch (target.kind) {
     case LinkKind::InternalAnchor: {
-        auto ay = anchor_y(target.anchor_fragment);
+        auto ay = anchor_y(percent_decode(target.anchor_fragment));
         if (ay.has_value()) {
             action.action = Action::ScrollToAnchor;
             action.scroll_y = *ay;
@@ -58,10 +59,10 @@ InteractionEngine::LinkAction InteractionEngine::resolve(const LinkTarget& targe
     }
 
     case LinkKind::RelativeDoc:
+        if (target.url.empty()) break;  // "[x]()"
         action.action = Action::ReloadDocument;
-        action.target = target.url;
-        if (!target.anchor_fragment.empty())
-            action.target += L"#" + target.anchor_fragment;
+        action.target = percent_decode(target.url);
+        action.fragment = percent_decode(target.anchor_fragment);
         break;
 
     case LinkKind::ExternalUrl:

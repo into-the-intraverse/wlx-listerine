@@ -82,6 +82,7 @@ struct ViewState {
     bool wrap_text = false;
     std::wstring file_path;
     ParseCacheKey parse_key;     // identity of the loaded file (layout cache key)
+    std::wstring pending_anchor; // "#fragment" of the followed link; applied once loaded
     int source_line_count = 0;   // cheap gutter-size estimate (source '\n' + 1)
 
     std::shared_ptr<Document> document;
@@ -319,6 +320,21 @@ static void materialize_viewport(ViewState* vs) {
 static constexpr UINT_PTR TIMER_AUTOSCROLL = 1;
 static constexpr UINT_PTR TIMER_COPY_FEEDBACK = 2;
 
+// Repaint soon after a failed frame: a lost device can need a moment before a
+// new render target can be created, and nothing else would invalidate the view.
+static constexpr UINT_PTR TIMER_REPAINT = 3;
+static constexpr UINT kRepaintDelayMs = 200;
+
+// Jump to the "#fragment" the followed link carried, now that a layout exists.
+static void apply_pending_anchor(ViewState* vs) {
+    if (vs->pending_anchor.empty() || !vs->interaction) return;
+    if (auto y = vs->interaction->anchor_y(vs->pending_anchor)) {
+        vs->scroll_y = std::clamp(*y, 0.0f, vs->max_scroll_y);
+        update_scrollbar(vs);
+    }
+    vs->pending_anchor.clear();
+}
+
 // The SINGLE load funnel (Lever 2). Runs on the UI thread. "Non-blocking" here
 // means no md4c PARSE on the UI thread — a cheap stat for the parse-cache fast
 // path still happens synchronously. On a cache hit we adopt inline; on a miss we
@@ -331,7 +347,7 @@ static constexpr UINT_PTR TIMER_COPY_FEEDBACK = 2;
 // `path` is taken BY VALUE on purpose: reload paths pass vs->file_path.c_str(),
 // and the first reset below reassigns vs->file_path — a pointer parameter would
 // dangle through that alias.
-static void begin_async_load(ViewState* vs, std::wstring path) {
+static void begin_async_load(ViewState* vs, std::wstring path, std::wstring anchor = {}) {
     // Bump the generation: supersede any in-flight worker for this view, and stamp
     // the live token so a running worker self-cancels at its next gate.
     vs->current_gen = ++wlx::runtime::host::g_load_gen;
@@ -343,6 +359,7 @@ static void begin_async_load(ViewState* vs, std::wstring path) {
     // point into the previous file's layout; clear them so a repaint before the
     // next F7 doesn't walk them against the new layout and draw spurious rects.
     vs->file_path = std::move(path);
+    vs->pending_anchor = std::move(anchor);
     vs->scroll_y = 0;
     vs->sel_anchor = TextPosition{};
     vs->sel_active = TextPosition{};
@@ -383,6 +400,7 @@ static void begin_async_load(ViewState* vs, std::wstring path) {
             vs->document = cached;
             vs->state = wlx::runtime::host::LoadState::Ready;
             do_layout(vs);
+            apply_pending_anchor(vs);
             InvalidateRect(vs->hwnd, nullptr, FALSE);
             return;
         }
@@ -419,14 +437,11 @@ static void begin_async_load(ViewState* vs, std::wstring path) {
     InvalidateRect(vs->hwnd, nullptr, FALSE);
 }
 
-// Thin alias kept for the one remaining caller (invoke_link_action's
-// ReloadDocument). Routes to the async funnel; the parse still moves off-thread.
-static void load_document(ViewState* vs, const wchar_t* path) {
-    begin_async_load(vs, path);
-}
-
-static void reload_view(ViewState& vs, const wchar_t* path) {
+// Called from HostIntegration's hook and subclass procs, so nothing may escape.
+static void reload_view(ViewState& vs, const wchar_t* path) try {
     begin_async_load(&vs, path);   // funnel arranges the repaint (loading frame / inline adopt)
+} catch (...) {
+    WLX_TRACE(L"reload failed");
 }
 
 static_assert(HostView<ViewState>);
@@ -470,6 +485,7 @@ static void invoke_link_action(ViewState* vs, const InteractionEngine::LinkActio
     case InteractionEngine::Action::ScrollToAnchor:
         vs->scroll_y = std::clamp(action.scroll_y, 0.0f, vs->max_scroll_y);
         update_scrollbar(vs);
+        InvalidateRect(vs->hwnd, nullptr, FALSE);
         break;
     case InteractionEngine::Action::OpenExternal:
         wlx::runtime::host::open_external_url(action.target);
@@ -479,14 +495,22 @@ static void invoke_link_action(ViewState* vs, const InteractionEngine::LinkActio
             std::wstring dir = vs->file_path;
             auto fpos = dir.find_last_of(L"\\/");
             if (fpos != std::wstring::npos) dir = dir.substr(0, fpos + 1);
-            load_document(vs, (dir + action.target).c_str());
+            const std::wstring path = dir + action.target;
+            // A dead link must not replace the open document with a blank view.
+            const DWORD attrs = GetFileAttributesW(path.c_str());
+            if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                WLX_TRACE(L"link target not found: %s", path.c_str());
+                MessageBeep(MB_ICONWARNING);
+                break;
+            }
+            begin_async_load(vs, path, action.fragment);
         }
         break;
     default: break;
     }
 }
 
-static LRESULT CALLBACK ViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+static LRESULT view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* vs = reinterpret_cast<ViewState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 
     // Async parse adoption (Lever 2). wm_md_parse_done() is a runtime-registered
@@ -526,6 +550,7 @@ static LRESULT CALLBACK ViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         v->source_line_count = res->source_line_count;
         v->document = res->document;
         do_layout(v);                                  // Lever 1 lazy layout
+        apply_pending_anchor(v);
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
@@ -542,27 +567,19 @@ static LRESULT CALLBACK ViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             vs->renderer->set_copied_code_block(vs->copied_code_block);
             auto sel_lo = std::min(vs->sel_anchor, vs->sel_active);
             auto sel_hi = std::max(vs->sel_anchor, vs->sel_active);
-            vs->renderer->paint(*vs->layout, vs->scroll_y, sel_lo, sel_hi,
-                                vs->goto_prompt.active ? &vs->goto_prompt.buffer : nullptr,
-                                static_cast<int>(vs->layout->line_tops.size()));
+            HRESULT hr = vs->renderer->paint(
+                *vs->layout, vs->scroll_y, sel_lo, sel_hi,
+                vs->goto_prompt.active ? &vs->goto_prompt.buffer : nullptr,
+                static_cast<int>(vs->layout->line_tops.size()));
+            if (FAILED(hr)) SetTimer(hwnd, TIMER_REPAINT, kRepaintDelayMs, nullptr);
         } else if (vs && vs->renderer) {
-            // Loading frame (async parse in flight): no layout yet. Paint a minimal
-            // themed clear so light mode doesn't flash raw black before the first
-            // result lands. Mirrors RenderEngine::paint's BeginDraw/Clear/EndDraw.
-            if (vs->renderer->needs_recreate() || !vs->renderer->render_target())
+            // No layout yet (async parse in flight): a themed clear, so light mode
+            // doesn't flash raw black. Ready without a layout: the load failed.
+            if (vs->renderer->needs_recreate())
                 vs->renderer->create_device_resources(hwnd);
-            if (auto* rt = vs->renderer->render_target()) {
-                rt->BeginDraw();
-                rt->Clear(ThemeService::to_d2d_color(
-                    g_theme.palette(vs->dark_mode).background));
-                // Device loss surfaces in EndDraw. needs_recreate_ is only set by
-                // RenderEngine::paint's own EndDraw path, so handle it here: drop
-                // the target (null target re-creates above) and repaint.
-                if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
-                    vs->renderer->discard_device_resources();
-                    InvalidateRect(hwnd, nullptr, FALSE);
-                }
-            }
+            HRESULT hr = vs->renderer->paint_message(
+                vs->state == LoadState::Ready ? L"Cannot read this file." : L"");
+            if (FAILED(hr)) SetTimer(hwnd, TIMER_REPAINT, kRepaintDelayMs, nullptr);
         }
         EndPaint(hwnd, &ps);
         return 0;
@@ -589,7 +606,7 @@ static LRESULT CALLBACK ViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             vs->renderer->discard_device_resources();
             vs->renderer->create_device_resources(hwnd);
             do_layout(vs);
-            if (vs->hud) vs->hud->on_parent_resize();
+            if (vs->hud) vs->hud->on_dpi_changed();
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
@@ -613,11 +630,12 @@ static LRESULT CALLBACK ViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             GetScrollInfo(hwnd, SB_VERT, &si);
             vs->scroll_y = static_cast<float>(si.nTrackPos);
             vs->scroll_y = std::clamp(vs->scroll_y, 0.0f, vs->max_scroll_y);
+            update_scrollbar(vs);  // or the thumb snaps back when released
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
         }
-        case SB_TOP:    vs->scroll_y = 0; InvalidateRect(hwnd, nullptr, FALSE); break;
-        case SB_BOTTOM: vs->scroll_y = vs->max_scroll_y; InvalidateRect(hwnd, nullptr, FALSE); break;
+        case SB_TOP:    vs->scroll_y = 0; update_scrollbar(vs); InvalidateRect(hwnd, nullptr, FALSE); break;
+        case SB_BOTTOM: vs->scroll_y = vs->max_scroll_y; update_scrollbar(vs); InvalidateRect(hwnd, nullptr, FALSE); break;
         }
         return 0;
     }
@@ -936,6 +954,11 @@ static LRESULT CALLBACK ViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 
     case WM_TIMER: {
+        if (wp == TIMER_REPAINT) {
+            KillTimer(hwnd, TIMER_REPAINT);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
         if (wp == TIMER_AUTOSCROLL && vs && vs->selecting) {
             float line = g_theme.fonts().body_size * g_theme.spacing().line_height_factor;
             POINT pt;
@@ -1100,6 +1123,17 @@ static LRESULT CALLBACK ViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// Exceptions must not unwind into the host's message loop: that kills it.
+static LRESULT CALLBACK ViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    try {
+        return view_wnd_proc(hwnd, msg, wp, lp);
+    } catch (...) {
+        WLX_TRACE(L"exception in message 0x%X", msg);
+        if (msg == WM_PAINT) ValidateRect(hwnd, nullptr);  // or it is re-sent forever
+        return 0;
+    }
+}
+
 // ---------- window class ----------
 
 static void ensure_window_class() {
@@ -1165,7 +1199,13 @@ static void scroll_to_match(ViewState* vs, const SearchMatch& m) {
 
 extern "C" {
 
-HWND __stdcall ListLoadW(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags) {
+// Every export is a barrier: an exception escaping into Total Commander would
+// terminate it.
+
+void __stdcall ListCloseWindow(HWND ListWin);
+
+// Body of ListLoadW. `created` lets the caller clean up after an exception.
+static HWND open_view(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags, HWND& created) {
     WLX_TRACE(L"ListLoadW parent=%p file=%s flags=0x%X",
               ParentWin, FileToLoad ? FileToLoad : L"(null)", ShowFlags);
     // Refuse null/empty paths — begin_async_load takes std::wstring, and
@@ -1193,6 +1233,7 @@ HWND __stdcall ListLoadW(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags) {
         ParentWin, nullptr, g_hModule, nullptr);
 
     if (!hwnd) return nullptr;
+    created = hwnd;
 
     apply_dark_mode(hwnd, dark);
 
@@ -1238,7 +1279,17 @@ HWND __stdcall ListLoadW(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags) {
     return hwnd;
 }
 
-int __stdcall ListLoadNextW(HWND ParentWin, HWND PluginWin, wchar_t* FileToLoad, int ShowFlags) {
+HWND __stdcall ListLoadW(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags) {
+    HWND created = nullptr;
+    try {
+        return open_view(ParentWin, FileToLoad, ShowFlags, created);
+    } catch (...) {
+        if (created) ListCloseWindow(created);
+        return nullptr;  // TC falls back to its own lister
+    }
+}
+
+int __stdcall ListLoadNextW(HWND ParentWin, HWND PluginWin, wchar_t* FileToLoad, int ShowFlags) try {
     WLX_TRACE(L"ListLoadNextW parent=%p plugin=%p file=%s flags=0x%X",
               ParentWin, PluginWin, FileToLoad ? FileToLoad : L"(null)", ShowFlags);
     // Same null/empty gate as ListLoadW; LISTPLUGIN_ERROR makes TC close this
@@ -1263,9 +1314,11 @@ int __stdcall ListLoadNextW(HWND ParentWin, HWND PluginWin, wchar_t* FileToLoad,
     begin_async_load(vs, FileToLoad);   // funnel arranges the repaint
 
     return LISTPLUGIN_OK;
+} catch (...) {
+    return LISTPLUGIN_ERROR;
 }
 
-void __stdcall ListCloseWindow(HWND ListWin) {
+void __stdcall ListCloseWindow(HWND ListWin) try {
     WLX_TRACE(L"ListCloseWindow hwnd=%p", ListWin);
     auto it = g_views.find(ListWin);
     if (it != g_views.end()) {
@@ -1291,9 +1344,10 @@ void __stdcall ListCloseWindow(HWND ListWin) {
         delete vs;
     }
     DestroyWindow(ListWin);
+} catch (...) {
 }
 
-void __stdcall ListGetDetectString(char* DetectString, int maxlen) {
+void __stdcall ListGetDetectString(char* DetectString, int maxlen) try {
     ensure_theme();
     const auto& ds = g_theme.config().detect_string;
 
@@ -1301,9 +1355,11 @@ void __stdcall ListGetDetectString(char* DetectString, int maxlen) {
     int len = WideCharToMultiByte(CP_ACP, 0, ds.c_str(), static_cast<int>(ds.size()),
                                    DetectString, maxlen - 1, nullptr, nullptr);
     DetectString[len] = '\0';
+} catch (...) {
+    if (maxlen > 0) DetectString[0] = '\0';
 }
 
-int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) {
+int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) try {
     WLX_TRACE(L"ListSendCommand hwnd=%p cmd=%d param=%d", ListWin, Command, Parameter);
     auto it = g_views.find(ListWin);
     if (it == g_views.end()) return LISTPLUGIN_ERROR;
@@ -1315,7 +1371,7 @@ int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) {
         return copy_selection(*vs, vs->hwnd) ? LISTPLUGIN_OK : LISTPLUGIN_ERROR;
 
     case lc_selectall:
-        if (!select_all(*vs)) return LISTPLUGIN_ERROR;
+        if (vs->state != LoadState::Ready || !select_all(*vs)) return LISTPLUGIN_ERROR;
         InvalidateRect(vs->hwnd, nullptr, FALSE);
         return LISTPLUGIN_OK;
 
@@ -1327,6 +1383,7 @@ int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) {
             vs->dark_mode = new_dark;
             vs->renderer->set_dark_mode(new_dark);
             if (vs->hud) vs->hud->set_dark_mode(new_dark);
+            apply_dark_mode(vs->hwnd, new_dark);
             need_relayout = true;
         }
         if (new_wrap != vs->wrap_text) {
@@ -1353,9 +1410,11 @@ int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) {
     default:
         return LISTPLUGIN_ERROR;
     }
+} catch (...) {
+    return LISTPLUGIN_ERROR;
 }
 
-int __stdcall ListSearchTextW(HWND ListWin, wchar_t* SearchString, int SearchParameter) {
+int __stdcall ListSearchTextW(HWND ListWin, wchar_t* SearchString, int SearchParameter) try {
     WLX_TRACE(L"ListSearchTextW hwnd=%p needle=%s param=0x%X",
               ListWin, SearchString ? SearchString : L"(null)", SearchParameter);
     auto it = g_views.find(ListWin);
@@ -1384,13 +1443,16 @@ int __stdcall ListSearchTextW(HWND ListWin, wchar_t* SearchString, int SearchPar
     if (vs->hud) vs->hud->update(r.cursor + 1, static_cast<int>(vs->matches.size()));
     InvalidateRect(vs->hwnd, nullptr, FALSE);
     return LISTPLUGIN_OK;
+} catch (...) {
+    return LISTPLUGIN_ERROR;
 }
 
-void __stdcall ListSetDefaultParams(ListDefaultParamStruct* dps) {
+void __stdcall ListSetDefaultParams(ListDefaultParamStruct* dps) try {
     WLX_TRACE(L"ListSetDefaultParams dps=%p size=%d", dps, dps ? dps->size : -1);
     if (dps && dps->size >= sizeof(ListDefaultParamStruct)) {
         g_default_ini_path = dps->DefaultIniName;
     }
+} catch (...) {
 }
 
 } // extern "C"

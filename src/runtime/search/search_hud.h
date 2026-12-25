@@ -31,6 +31,7 @@ public:
     void update(int current_one_based, int total);
     void clear();
     void on_parent_resize();
+    void on_dpi_changed();
     void set_dark_mode(bool dark);
 
     std::function<void(bool backwards)> on_navigate;

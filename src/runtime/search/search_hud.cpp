@@ -32,7 +32,13 @@ LRESULT CALLBACK SearchHudWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* self = reinterpret_cast<SearchHud*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
-    return self->handle_message(hwnd, msg, wp, lp);
+    try {
+        return self->handle_message(hwnd, msg, wp, lp);
+    } catch (...) {
+        // Never let an exception unwind into the host's message loop.
+        WLX_TRACE(L"SearchHud: exception in message 0x%X", msg);
+        return 0;
+    }
 }
 } // namespace
 
@@ -150,6 +156,11 @@ void SearchHud::on_parent_resize() {
     if (!hwnd_ || !IsWindowVisible(hwnd_)) return;
     reposition_to_parent();
     InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void SearchHud::on_dpi_changed() {
+    rt_.Reset();  // carries the old DPI; paint() recreates it
+    on_parent_resize();
 }
 
 void SearchHud::set_dark_mode(bool dark) {

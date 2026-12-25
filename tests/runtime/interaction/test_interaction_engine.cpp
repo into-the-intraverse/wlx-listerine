@@ -106,3 +106,17 @@ TEST_CASE("InteractionEngine::anchor_y - all-dashes fragment returns nullopt") {
     auto y = eng.anchor_y(L"---");
     CHECK_FALSE(y.has_value());
 }
+
+TEST_CASE("InteractionEngine::resolve - relative links") {
+    LayoutDocument layout;
+    InteractionEngine eng(layout);
+    LinkTarget target{LinkKind::RelativeDoc, L"docs/my%20file.md", L"some-%D0%BF"};
+    auto action = eng.resolve(target);
+    CHECK(action.action == InteractionEngine::Action::ReloadDocument);
+    CHECK(action.target == L"docs/my file.md");
+    CHECK(action.fragment == L"some-\u043F");
+
+    // "[x]()"
+    CHECK(eng.resolve(LinkTarget{LinkKind::RelativeDoc, L"", L""}).action ==
+          InteractionEngine::Action::None);
+}

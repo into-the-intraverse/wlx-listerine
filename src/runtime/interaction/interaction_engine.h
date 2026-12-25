@@ -26,6 +26,7 @@ public:
     struct LinkAction {
         Action action = Action::None;
         std::wstring target;
+        std::wstring fragment;  // ReloadDocument: anchor to scroll to after loading
         float scroll_y = 0;
     };
 

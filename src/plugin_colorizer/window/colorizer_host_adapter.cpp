@@ -348,7 +348,7 @@ static void ensure_theme() {
             if (auto v = tbl["display"]["word_wrap"].value<bool>())
                 g_display_cfg.word_wrap = *v;
             if (auto v = tbl["display"]["tab_width"].value<int64_t>())
-                g_display_cfg.tab_width = static_cast<int>(*v);
+                g_display_cfg.tab_width = static_cast<int>(std::clamp<int64_t>(*v, 1, 32));
             if (auto v = tbl["display"]["show_whitespace"].value<std::string>()) {
                 if (*v == "all") g_display_cfg.show_whitespace = ShowWhitespace::All;
                 else if (*v == "boundary") g_display_cfg.show_whitespace = ShowWhitespace::Boundary;
@@ -504,6 +504,13 @@ static std::unique_ptr<ParseResultColor> color_parse_body(
     return r;
 }
 
+static constexpr UINT_PTR TIMER_AUTOSCROLL = 1;
+
+// Repaint soon after a failed frame: a lost device can need a moment before a
+// new render target can be created, and nothing else would invalidate the view.
+static constexpr UINT_PTR TIMER_REPAINT = 3;
+static constexpr UINT kRepaintDelayMs = 200;
+
 // Shared per-load UI-side reset. Bumps the generation (superseding any in-flight
 // worker), stamps the live token, sets Loading, and clears per-load UI state.
 // `reset_force` is true for a disk load (new file -> drop the language override)
@@ -526,7 +533,11 @@ static void begin_load_reset(ColorViewState* vs, bool reset_force) {
     }
     vs->sel_anchor = TextPosition{};
     vs->sel_active = TextPosition{};
-    vs->selecting = false;
+    if (vs->selecting) {   // load started mid-drag (F2): end the drag cleanly
+        vs->selecting = false;
+        ReleaseCapture();
+        KillTimer(vs->hwnd, TIMER_AUTOSCROLL);
+    }
     vs->matches.clear();
     vs->current_match = -1;
     vs->last_query = SearchQuery{};
@@ -601,6 +612,10 @@ static void begin_async_load(ColorViewState* vs, const wchar_t* path) {
             WLX_TRACE(L"two-phase: read+post %.1f ms (posted=%d)",
                       std::chrono::duration<double, std::milli>(t_text - t_read0).count(),
                       posted_text ? 1 : 0);
+            // Closed or superseded meanwhile: nobody will take the colors.
+            if (j.live->closed.load(std::memory_order_acquire) ||
+                j.live->generation.load(std::memory_order_acquire) != j.generation)
+                return nullptr;
             auto r = color_parse_body(j, std::move(content->raw_utf8),
                                       language, core, dark, posted_text);
             WLX_TRACE(L"two-phase: parse %.1f ms",
@@ -692,8 +707,11 @@ static void resize_widths_nowrap(ColorViewState* vs) {
     update_scrollbar(vs);
 }
 
-static void reload_view(ColorViewState& vs, const wchar_t* path) {
+// Called from HostIntegration's hook and subclass procs, so nothing may escape.
+static void reload_view(ColorViewState& vs, const wchar_t* path) try {
     begin_async_load(&vs, path);   // funnel arranges the repaint (loading frame)
+} catch (...) {
+    WLX_TRACE(L"reload failed");
 }
 
 static_assert(HostView<ColorViewState>);
@@ -705,8 +723,6 @@ static void handle_scroll(ColorViewState* vs, float delta) {
 }
 
 // ---------- selection helpers ----------
-
-static constexpr UINT_PTR TIMER_AUTOSCROLL = 1;
 
 using wlx::runtime::host::block_text_length;
 using wlx::runtime::host::hit_test_position;
@@ -814,7 +830,7 @@ static bool select_all_color(ColorViewState* vs) {
 
 // ---------- WndProc ----------
 
-static LRESULT CALLBACK ColorViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* vs = reinterpret_cast<ColorViewState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 
     // Async colorize adoption (Lever 2). wm_colorizer_parse_done() is a runtime-
@@ -834,8 +850,10 @@ static LRESULT CALLBACK ColorViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         // Ready means "no longer loading" — NOT "has content". On failure below we
         // leave layout null, so a Ready view may still have no layout; every
         // interactive handler must guard `state == Ready && layout`, not state alone.
+        const bool text_shown = v->state == wlx::runtime::host::LoadState::Ready;
         v->state = wlx::runtime::host::LoadState::Ready;
         v->parse_pending = false;   // this load's worker has now landed
+        if (res->failed && text_shown) return 0;      // only the colors failed: stay plain
         if (res->failed) {
             v->layout.reset();
             v->interaction.reset();                   // held a reference into the dead layout
@@ -941,27 +959,19 @@ static LRESULT CALLBACK ColorViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             ensure_grid_window(vs);
             auto sel_lo = std::min(vs->sel_anchor, vs->sel_active);
             auto sel_hi = std::max(vs->sel_anchor, vs->sel_active);
-            vs->renderer->paint(*vs->layout, vs->scroll_y, sel_lo, sel_hi,
-                                vs->goto_prompt.active ? &vs->goto_prompt.buffer : nullptr,
-                                static_cast<int>(vs->layout->line_tops.size()));
+            HRESULT hr = vs->renderer->paint(
+                *vs->layout, vs->scroll_y, sel_lo, sel_hi,
+                vs->goto_prompt.active ? &vs->goto_prompt.buffer : nullptr,
+                static_cast<int>(vs->layout->line_tops.size()));
+            if (FAILED(hr)) SetTimer(hwnd, TIMER_REPAINT, kRepaintDelayMs, nullptr);
         } else if (vs && vs->renderer) {
-            // Loading frame (async parse in flight): no layout yet. Paint a minimal
-            // themed clear so light mode doesn't flash raw black before the first
-            // result lands. Mirrors RenderEngine::paint's BeginDraw/Clear/EndDraw.
+            // No layout yet (async parse in flight): a themed clear, so light mode
+            // doesn't flash raw black. Ready without a layout: the load failed.
             if (vs->renderer->needs_recreate())
                 vs->renderer->create_device_resources(hwnd);
-            if (auto* rt = vs->renderer->render_target()) {
-                rt->BeginDraw();
-                rt->Clear(ThemeService::to_d2d_color(
-                    g_theme.palette(vs->dark_mode).background));
-                if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
-                    // Device lost mid-clear: rebuild the target now, same as
-                    // RenderEngine::paint's recreate handling (its needs_recreate_
-                    // flag is private, so recreate eagerly instead of deferring).
-                    vs->renderer->discard_device_resources();
-                    vs->renderer->create_device_resources(hwnd);
-                }
-            }
+            HRESULT hr = vs->renderer->paint_message(
+                vs->state == LoadState::Ready ? L"Cannot read this file." : L"");
+            if (FAILED(hr)) SetTimer(hwnd, TIMER_REPAINT, kRepaintDelayMs, nullptr);
         }
         EndPaint(hwnd, &ps);
         return 0;
@@ -984,12 +994,15 @@ static LRESULT CALLBACK ColorViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         return 0;
     }
 
-    case WM_DPICHANGED: {
+    // The view is a WS_CHILD: per-monitor DPI changes arrive as
+    // WM_DPICHANGED_AFTERPARENT; WM_DPICHANGED only goes to top-level windows.
+    case WM_DPICHANGED:
+    case WM_DPICHANGED_AFTERPARENT: {
         if (vs && vs->renderer) {
             vs->renderer->discard_device_resources();
             vs->renderer->create_device_resources(hwnd);
             relayout(vs);   // do_layout invalidates the colored interval -> next paint recolors
-            if (vs->hud) vs->hud->on_parent_resize();
+            if (vs->hud) vs->hud->on_dpi_changed();
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
@@ -1013,6 +1026,7 @@ static LRESULT CALLBACK ColorViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             GetScrollInfo(hwnd, SB_VERT, &si);
             vs->scroll_y = std::clamp(static_cast<float>(si.nTrackPos),
                                       0.0f, vs->max_scroll_y);
+            update_scrollbar(vs);  // or the thumb snaps back when released
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
         }
@@ -1195,6 +1209,16 @@ static LRESULT CALLBACK ColorViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         return 0;
     }
 
+    case WM_CAPTURECHANGED: {
+        // Capture was taken away: end the drag so `selecting` and the autoscroll
+        // timer can't outlive it. No-op when we released capture ourselves.
+        if (vs && vs->selecting) {
+            vs->selecting = false;
+            KillTimer(hwnd, TIMER_AUTOSCROLL);
+        }
+        return 0;
+    }
+
     case WM_CONTEXTMENU: {
         if (!vs || vs->state != LoadState::Ready || !vs->layout) return 0;
 
@@ -1291,6 +1315,11 @@ static LRESULT CALLBACK ColorViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     }
 
     case WM_TIMER: {
+        if (wp == TIMER_REPAINT) {
+            KillTimer(hwnd, TIMER_REPAINT);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
         if (wp == TIMER_AUTOSCROLL && vs && vs->selecting) {
             float line = g_theme.fonts().code_size * g_theme.spacing().line_height_factor;
             POINT pt;
@@ -1444,6 +1473,17 @@ static LRESULT CALLBACK ColorViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// Exceptions must not unwind into the host's message loop: that kills it.
+static LRESULT CALLBACK ColorViewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    try {
+        return color_view_wnd_proc(hwnd, msg, wp, lp);
+    } catch (...) {
+        WLX_TRACE(L"exception in message 0x%X", msg);
+        if (msg == WM_PAINT) ValidateRect(hwnd, nullptr);  // or it is re-sent forever
+        return 0;
+    }
+}
+
 // ---------- window class ----------
 
 static void ensure_window_class() {
@@ -1498,7 +1538,13 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID reserved) {
 
 extern "C" {
 
-HWND __stdcall ListLoadW(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags) {
+// Every export is a barrier: an exception escaping into Total Commander would
+// terminate it.
+
+void __stdcall ListCloseWindow(HWND ListWin);
+
+// Body of ListLoadW. `created` lets the caller clean up after an exception.
+static HWND open_view(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags, HWND& created) {
     WLX_TRACE(L"ListLoadW parent=%p file=%s flags=0x%X",
               ParentWin, FileToLoad ? FileToLoad : L"(null)", ShowFlags);
     // Refuse null/empty paths (begin_async_load would crash assigning file_path)
@@ -1526,6 +1572,7 @@ HWND __stdcall ListLoadW(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags) {
         ParentWin, nullptr, g_hModule, nullptr);
 
     if (!hwnd) return nullptr;
+    created = hwnd;
 
     apply_dark_mode(hwnd, dark);
 
@@ -1570,7 +1617,17 @@ HWND __stdcall ListLoadW(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags) {
     return hwnd;
 }
 
-int __stdcall ListLoadNextW(HWND ParentWin, HWND PluginWin, wchar_t* FileToLoad, int ShowFlags) {
+HWND __stdcall ListLoadW(HWND ParentWin, wchar_t* FileToLoad, int ShowFlags) {
+    HWND created = nullptr;
+    try {
+        return open_view(ParentWin, FileToLoad, ShowFlags, created);
+    } catch (...) {
+        if (created) ListCloseWindow(created);
+        return nullptr;  // TC falls back to its own lister
+    }
+}
+
+int __stdcall ListLoadNextW(HWND ParentWin, HWND PluginWin, wchar_t* FileToLoad, int ShowFlags) try {
     WLX_TRACE(L"ListLoadNextW parent=%p plugin=%p file=%s flags=0x%X",
               ParentWin, PluginWin, FileToLoad ? FileToLoad : L"(null)", ShowFlags);
     // Same null/empty + size-cap gate as ListLoadW; LISTPLUGIN_ERROR makes TC
@@ -1595,9 +1652,11 @@ int __stdcall ListLoadNextW(HWND ParentWin, HWND PluginWin, wchar_t* FileToLoad,
 
     begin_async_load(vs, FileToLoad);   // disk funnel arranges the repaint
     return LISTPLUGIN_OK;
+} catch (...) {
+    return LISTPLUGIN_ERROR;
 }
 
-void __stdcall ListCloseWindow(HWND ListWin) {
+void __stdcall ListCloseWindow(HWND ListWin) try {
     WLX_TRACE(L"ListCloseWindow hwnd=%p", ListWin);
     auto it = g_views.find(ListWin);
     if (it != g_views.end()) {
@@ -1631,18 +1690,21 @@ void __stdcall ListCloseWindow(HWND ListWin) {
         delete vs;
     }
     DestroyWindow(ListWin);
+} catch (...) {
 }
 
-void __stdcall ListGetDetectString(char* DetectString, int maxlen) {
+void __stdcall ListGetDetectString(char* DetectString, int maxlen) try {
     ensure_theme();
     const auto& ds = g_theme.config().detect_string;
 
     int len = WideCharToMultiByte(CP_ACP, 0, ds.c_str(), static_cast<int>(ds.size()),
                                    DetectString, maxlen - 1, nullptr, nullptr);
     DetectString[len] = '\0';
+} catch (...) {
+    if (maxlen > 0) DetectString[0] = '\0';
 }
 
-int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) {
+int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) try {
     WLX_TRACE(L"ListSendCommand hwnd=%p cmd=%d param=%d", ListWin, Command, Parameter);
     auto it = g_views.find(ListWin);
     if (it == g_views.end()) return LISTPLUGIN_ERROR;
@@ -1656,7 +1718,7 @@ int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) {
 
     case lc_selectall:
         // Same helper as the Ctrl+A / context-menu paths (guards null/empty layout).
-        if (!select_all_color(vs))
+        if (vs->state != LoadState::Ready || !select_all_color(vs))
             return LISTPLUGIN_ERROR;
         InvalidateRect(vs->hwnd, nullptr, FALSE);
         return LISTPLUGIN_OK;
@@ -1702,7 +1764,13 @@ int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) {
                 // the UI thread with the new flag. begin_async_recolor bumps the
                 // generation, clears the table, honors the force-language override,
                 // and re-lays with the current wrap mode.
-                begin_async_recolor(vs);
+                if (vs->cached_raw_utf8.empty()) {
+                    // Empty file: nothing to colorize, but the background changed.
+                    relayout(vs);
+                    InvalidateRect(vs->hwnd, nullptr, FALSE);
+                } else {
+                    begin_async_recolor(vs);
+                }
             }
         } else if (wrap_changed) {
             // Pure wrap toggle: the span table is wrap-independent (colors are
@@ -1733,9 +1801,11 @@ int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) {
     default:
         return LISTPLUGIN_ERROR;
     }
+} catch (...) {
+    return LISTPLUGIN_ERROR;
 }
 
-int __stdcall ListSearchTextW(HWND ListWin, wchar_t* SearchString, int SearchParameter) {
+int __stdcall ListSearchTextW(HWND ListWin, wchar_t* SearchString, int SearchParameter) try {
     WLX_TRACE(L"ListSearchTextW hwnd=%p needle=%s param=0x%X",
               ListWin, SearchString ? SearchString : L"(null)", SearchParameter);
     auto it = g_views.find(ListWin);
@@ -1765,12 +1835,15 @@ int __stdcall ListSearchTextW(HWND ListWin, wchar_t* SearchString, int SearchPar
     if (vs->hud) vs->hud->update(r.cursor + 1, static_cast<int>(vs->matches.size()));
     InvalidateRect(vs->hwnd, nullptr, FALSE);
     return LISTPLUGIN_OK;
+} catch (...) {
+    return LISTPLUGIN_ERROR;
 }
 
-void __stdcall ListSetDefaultParams(ListDefaultParamStruct* dps) {
+void __stdcall ListSetDefaultParams(ListDefaultParamStruct* dps) try {
     WLX_TRACE(L"ListSetDefaultParams dps=%p size=%d", dps, dps ? dps->size : -1);
     // DefaultIniName is deliberately unused: this plugin reads its own TOML
     // config next to the DLL (ensure_theme), never TC's ini.
+} catch (...) {
 }
 
 } // extern "C"

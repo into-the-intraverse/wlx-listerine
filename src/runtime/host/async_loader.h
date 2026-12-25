@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <string>
 #include <thread>
 #include <utility>
@@ -69,7 +70,7 @@ bool pin_plugin_module_once();
 
 // Spawn a detached worker that runs parse_fn(job) -> std::unique_ptr<Result>, then
 // PostMessages the raw Result* (ownership to the UI thread) via job->done_msg.
-// Result is plugin-specific. The worker holds ONLY the job + parse_fn (must capture
+// Result is plugin-specific but needs `generation`, `live` and `failed`. The worker holds ONLY the job + parse_fn (must capture
 // only copyable, COM-free data — NEVER the ViewState; there is no compile-time
 // enforcement, it is the caller's responsibility). No join, ever.
 template <class Result, class ParseFn>
@@ -78,7 +79,18 @@ void spawn_parse_worker(std::unique_ptr<ParseJob> job, ParseFn parse_fn) {
     std::thread([job = std::move(job), parse_fn = std::move(parse_fn)]() mutable {
         if (g_shutting_down.load(std::memory_order_acquire)) return;
         if (job->live->generation.load(std::memory_order_acquire) != job->generation) return; // superseded
-        std::unique_ptr<Result> result = parse_fn(*job);   // pure work; sets result->live, result->generation
+        std::unique_ptr<Result> result;
+        try {
+            result = parse_fn(*job);   // pure work; sets result->live, result->generation
+        } catch (...) {
+            // Out of memory, typically. Escaping would terminate the host; report
+            // a failed load instead.
+            result.reset(new (std::nothrow) Result{});
+            if (!result) return;
+            result->generation = job->generation;
+            result->live = job->live;
+            result->failed = true;
+        }
         if (!result) return;
         if (g_shutting_down.load(std::memory_order_acquire)) return;   // result frees here, off loader lock
         if (job->live->closed.load(std::memory_order_acquire)) return; // view closed -> free locally

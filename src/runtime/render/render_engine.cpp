@@ -60,7 +60,7 @@ HRESULT RenderEngine::create_device_resources(HWND hwnd) {
         rt_ = hwnd_rt;
         is_hwnd_target_ = true;
     }
-    needs_recreate_ = false;
+    needs_recreate_ = FAILED(hr);  // the next paint retries
     return hr;
 }
 
@@ -310,6 +310,28 @@ HRESULT RenderEngine::paint(LayoutDocument& layout, float scroll_y,
     if (goto_input)
         paint_goto_prompt(*goto_input, goto_total);
 
+    HRESULT hr = rt_->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET) {
+        discard_device_resources();
+        needs_recreate_ = true;
+    }
+    return hr;
+}
+
+HRESULT RenderEngine::paint_message(const std::wstring& text) {
+    if (!rt_) return E_FAIL;
+
+    const auto& colors = theme_.palette(dark_mode_);
+    rt_->BeginDraw();
+    rt_->Clear(ThemeService::to_d2d_color(colors.background));
+    if (!text.empty() && bullet_format_) {
+        if (auto* brush = get_brush(colors.muted)) {
+            rt_->DrawText(text.c_str(), static_cast<UINT32>(text.size()), bullet_format_.Get(),
+                          D2D1::RectF(16.0f, 16.0f, std::max(16.0f, dip_width() - 16.0f),
+                                      std::max(16.0f, dip_height())),
+                          brush);
+        }
+    }
     HRESULT hr = rt_->EndDraw();
     if (hr == D2DERR_RECREATE_TARGET) {
         discard_device_resources();
