@@ -47,6 +47,7 @@ HRESULT RenderEngine::create_device_resources(HWND hwnd) {
 
     UINT dpi = GetDpiForWindow(hwnd);
     if (dpi == 0) dpi = 96;
+    dpi_scale_ = static_cast<float>(dpi) / 96.0f;
 
     D2D1_SIZE_U size = D2D1::SizeU(width_, height_);
     D2D1_RENDER_TARGET_PROPERTIES rtProps = D2D1::RenderTargetProperties();
@@ -156,7 +157,7 @@ float RenderEngine::dip_width() const {
         D2D1_SIZE_F size = rt_->GetSize();
         return size.width;
     }
-    return static_cast<float>(width_);
+    return static_cast<float>(width_) / dpi_scale_;
 }
 
 float RenderEngine::dip_height() const {
@@ -164,7 +165,7 @@ float RenderEngine::dip_height() const {
         D2D1_SIZE_F size = rt_->GetSize();
         return size.height;
     }
-    return static_cast<float>(height_);
+    return static_cast<float>(height_) / dpi_scale_;
 }
 
 float RenderEngine::pixel_to_dip_x(float px) const {
@@ -172,7 +173,7 @@ float RenderEngine::pixel_to_dip_x(float px) const {
         D2D1_SIZE_F size = rt_->GetSize();
         return px * size.width / static_cast<float>(width_);
     }
-    return px;
+    return px / dpi_scale_;
 }
 
 float RenderEngine::pixel_to_dip_y(float py) const {
@@ -180,7 +181,7 @@ float RenderEngine::pixel_to_dip_y(float py) const {
         D2D1_SIZE_F size = rt_->GetSize();
         return py * size.height / static_cast<float>(height_);
     }
-    return py;
+    return py / dpi_scale_;
 }
 
 ID2D1SolidColorBrush* RenderEngine::get_brush(uint32_t color) {

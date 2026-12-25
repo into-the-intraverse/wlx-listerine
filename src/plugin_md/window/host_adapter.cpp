@@ -536,7 +536,7 @@ static LRESULT view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             v->layout.reset();
             v->interaction.reset();   // references the layout just released above
             v->parse_key = {};        // don't let the previous file's key seed a lookup
-            update_scrollbar(v);
+            wlx::runtime::host::clear_scrollbar(*v);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }

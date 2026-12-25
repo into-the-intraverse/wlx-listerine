@@ -426,6 +426,15 @@ LexerSpec php_in_html_spec() {
     return s;
 }
 
+// Real PHP files open with markup or an opening tag. "<?" alone proves nothing:
+// a bare snippet may hold it in a string ("<?xml ...").
+bool php_starts_as_html(std::string_view source) {
+    const size_t first = source.find_first_not_of(" \t\r\n");
+    if (first != std::string_view::npos && source[first] == '<') return true;
+    return source.find("<?php") != std::string_view::npos ||
+           source.find("<?=") != std::string_view::npos;
+}
+
 LexerSpec cmake_spec() {
     LexerSpec s;
     s.lexer_name = "cmake";
@@ -486,7 +495,7 @@ const LexerSpec* lexer_spec_for(std::string_view language) {
 }
 
 const LexerSpec* lexer_spec_for(std::string_view language, std::string_view source) {
-    if (language == "php" && source.find("<?") != std::string_view::npos) {
+    if (language == "php" && php_starts_as_html(source)) {
         static const LexerSpec spec = php_in_html_spec();
         return &spec;
     }

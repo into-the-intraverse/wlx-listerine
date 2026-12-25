@@ -17,7 +17,7 @@ namespace wlx::core::lexilla {
 WLX_CORE_API const LexerSpec* lexer_spec_for(std::string_view language);
 
 // Same, but picks the variant that fits `source`: a PHP file is HTML until its
-// first "<?", while a snippet without one (a markdown fence) is pure PHP.
+// opening tag, while a snippet without one (a markdown fence) is pure PHP.
 WLX_CORE_API const LexerSpec* lexer_spec_for(std::string_view language, std::string_view source);
 
 // Sorted list of all language ids that have a LexerSpec (drives the grammar /

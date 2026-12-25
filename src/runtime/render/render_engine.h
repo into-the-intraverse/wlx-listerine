@@ -104,6 +104,7 @@ private:
     std::vector<search::SearchMatch> search_matches_;
     int search_current_ = -1;
     bool needs_recreate_ = false;
+    float dpi_scale_ = 1.0f;  // pixels per DIP; stands in for rt_ while it is lost
     UINT width_ = 0;
     UINT height_ = 0;
 };

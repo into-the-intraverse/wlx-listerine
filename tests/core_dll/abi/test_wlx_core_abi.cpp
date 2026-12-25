@@ -185,7 +185,7 @@ TEST_CASE("PHP: markup outside <?php ?> is not parsed as PHP") {
     wlx_core_free_spans(spans);
 
     // A snippet without the opening tag (a markdown fence) is still PHP.
-    const std::string bare = "echo 1;";
+    const std::string bare = "echo \"<?xml version\";";
     REQUIRE(wlx_core_colorize(core, bare.c_str(), static_cast<uint32_t>(bare.size()), "php", 1,
                               0, 0, &spans, &count) == 0);
     CHECK(color_at(0) == keyword);

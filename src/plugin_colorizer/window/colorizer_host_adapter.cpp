@@ -168,6 +168,9 @@ struct ColorViewState {
     // Reset on every begin_load_reset (a fresh load bakes the current dark, so a
     // pending intent no longer applies).
     bool recolor_after_load = false;
+
+    // The worker in flight only re-colors text that is already on screen.
+    bool recoloring = false;
 };
 
 static_assert(SearchState<ColorViewState>);
@@ -369,7 +372,7 @@ static void ensure_theme() {
 }
 
 static void update_scrollbar(ColorViewState* vs) {
-    wlx::runtime::host::update_scrollbar(*vs);
+    wlx::runtime::host::update_scrollbar(*vs, /*keep_visible=*/vs->wrap_text);
 }
 
 static void do_layout(ColorViewState* vs, const std::string& raw_utf8,
@@ -382,7 +385,7 @@ static void do_layout(ColorViewState* vs, const std::string& raw_utf8,
     cfg.word_wrap = vs->wrap_text;   // ShowFlags wins over TOML default
     cfg.line_height_factor = g_theme.spacing().line_height_factor;
 
-    vs->line_byte_starts.clear();
+    std::vector<int> line_byte_starts;
     std::shared_ptr<LayoutDocument> layout;
     // Implicit grid (both modes): skeleton only; blocks materialize per viewport
     // in ensure_grid_window. cfg.word_wrap flows into the skeleton, which builds
@@ -394,9 +397,7 @@ static void do_layout(ColorViewState* vs, const std::string& raw_utf8,
     GridGeometry geo;
     layout = std::make_shared<LayoutDocument>(layout_grid_skeleton(
         dwrite_factory(), raw_utf8, g_theme, vs->dark_mode, viewport_width,
-        cfg, &vs->line_byte_starts, &grid_ctx, &geo));
-    vs->grid_ctx = std::move(grid_ctx);
-    vs->grid_geo = std::move(geo);
+        cfg, &line_byte_starts, &grid_ctx, &geo));
     if (!colors.spans.empty()) {
         vs->span_table.clear();
         vs->span_table.append_chunk(colors, 0,
@@ -404,8 +405,13 @@ static void do_layout(ColorViewState* vs, const std::string& raw_utf8,
         vs->span_table.seal();
     }
 
-    vs->layout = layout;
-    vs->interaction = std::make_unique<InteractionEngine>(*vs->layout);
+    auto interaction = std::make_unique<InteractionEngine>(*layout);
+    // Nothing below throws: the layout and its line table always change together.
+    vs->line_byte_starts = std::move(line_byte_starts);
+    vs->grid_ctx = std::move(grid_ctx);
+    vs->grid_geo = std::move(geo);
+    vs->layout = std::move(layout);
+    vs->interaction = std::move(interaction);
     update_scrollbar(vs);
     vs->index_dirty = true;
 }
@@ -521,6 +527,7 @@ static void begin_load_reset(ColorViewState* vs, bool reset_force) {
     // A fresh load bakes the current dark flag, so any deferred dark-flip recolor
     // intent from a now-superseded load no longer applies.
     vs->recolor_after_load = false;
+    vs->recoloring = false;
 
     // Scroll resets only on a full reload (new file). A cached recolor (force-
     // language / dark / wrap) keeps the reading position; adoption's
@@ -632,6 +639,7 @@ static void begin_async_load(ColorViewState* vs, const wchar_t* path) {
 static void begin_async_recolor(ColorViewState* vs) {
     if (!vs || vs->cached_raw_utf8.empty()) return;   // nothing loaded -> no-op
     begin_load_reset(vs, /*reset_force=*/false);
+    vs->recoloring = true;
 
     // Drop the stale colors up front: a Loading paint then shows plain text, and
     // the fresh table arrives at adoption.
@@ -661,7 +669,7 @@ static void begin_async_recolor(ColorViewState* vs) {
 }
 
 static void relayout(ColorViewState* vs) {
-    if (vs->cached_raw_utf8.empty() && vs->file_path.empty()) return;
+    if (!vs->layout) return;  // still loading, or the load failed
     // Geometry-only rebuild: pass empty colors so the existing span table (the
     // whole-file colorize output) is preserved and re-sliced on the next paint.
     do_layout(vs, vs->cached_raw_utf8, /*colors=*/{});
@@ -848,23 +856,20 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // Ready means "no longer loading" — NOT "has content". On failure below we
         // leave layout null, so a Ready view may still have no layout; every
         // interactive handler must guard `state == Ready && layout`, not state alone.
-        const bool text_shown = v->state == wlx::runtime::host::LoadState::Ready;
+        const bool text_shown = v->recoloring || v->state == wlx::runtime::host::LoadState::Ready;
         v->state = wlx::runtime::host::LoadState::Ready;
         v->parse_pending = false;   // this load's worker has now landed
-        if (res->failed && text_shown) return 0;      // only the colors failed: stay plain
+        if (res->failed && text_shown) {              // only the colors failed: stay plain
+            relayout(v);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
         if (res->failed) {
             v->layout.reset();
             v->interaction.reset();                   // held a reference into the dead layout
             v->cached_raw_utf8.clear();
             v->span_table.clear();                    // dead file's table must not survive
-            // update_scrollbar early-returns on a null layout, so collapse the
-            // scrollbar explicitly — it would otherwise keep the dead file's range.
-            v->scroll_y = 0;
-            v->max_scroll_y = 0;
-            SCROLLINFO si = {};
-            si.cbSize = sizeof(si);
-            si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
-            SetScrollInfo(hwnd, SB_VERT, &si, TRUE);
+            wlx::runtime::host::clear_scrollbar(*v);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }

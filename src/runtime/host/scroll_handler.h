@@ -29,8 +29,11 @@ concept Scrollable = requires(V& v) {
 // casting (double -> int conversion of a value > INT_MAX is UB).
 inline constexpr double kMaxScrollUnits = 2.0e9;  // < INT_MAX
 
+// `keep_visible` disables an unneeded scrollbar instead of hiding it. Views whose
+// height depends on their width need it: hiding the bar widens the view, which
+// can bring the bar back, forever.
 template <Scrollable V>
-void update_scrollbar(V& v) {
+void update_scrollbar(V& v, bool keep_visible = false) {
     if (!v.layout || !v.hwnd) return;
 
     // Use DIP dimensions — layout and D2D coordinates are in DIPs, not physical pixels
@@ -40,11 +43,22 @@ void update_scrollbar(V& v) {
 
     SCROLLINFO si = {};
     si.cbSize = sizeof(si);
-    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | (keep_visible ? SIF_DISABLENOSCROLL : 0);
     si.nMin = 0;
     si.nMax = static_cast<int>(std::min(v.layout->total_height, kMaxScrollUnits));
     si.nPage = static_cast<UINT>(viewport_h);
     si.nPos = static_cast<int>(std::min(v.scroll_y, kMaxScrollUnits));
+    SetScrollInfo(v.hwnd, SB_VERT, &si, TRUE);
+}
+
+// For a view left without a layout: drops the previous document's range.
+template <Scrollable V>
+void clear_scrollbar(V& v) {
+    v.scroll_y = 0;
+    v.max_scroll_y = 0;
+    SCROLLINFO si = {};
+    si.cbSize = sizeof(si);
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
     SetScrollInfo(v.hwnd, SB_VERT, &si, TRUE);
 }
 
