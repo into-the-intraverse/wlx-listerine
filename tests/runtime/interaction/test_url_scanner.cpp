@@ -1,4 +1,6 @@
 #include <doctest/doctest.h>
+
+#include <chrono>
 #include "runtime/interaction/url_scanner.h"
 
 #include <string>
@@ -153,4 +155,15 @@ TEST_CASE("scan_urls - close-paren after balanced parens is still trimmed") {
     auto m = scan_urls(text);
     REQUIRE(m.size() == 1);
     CHECK(text.substr(m[0].start, m[0].end - m[0].start) == L"https://x.com/a_(b)");
+}
+
+TEST_CASE("scan_urls - long run of close-parens is linear") {
+    // Used to rescan the whole body per ')': minutes for this input.
+    std::wstring text = L"http://a(b" + std::wstring(400000, L')');
+    const auto t0 = std::chrono::steady_clock::now();
+    auto m = scan_urls(text);
+    const auto elapsed = std::chrono::steady_clock::now() - t0;
+    REQUIRE(m.size() == 1);
+    CHECK(text.substr(m[0].start, m[0].end - m[0].start) == L"http://a(b)");
+    CHECK(elapsed < std::chrono::seconds(2));
 }

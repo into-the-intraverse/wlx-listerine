@@ -95,15 +95,16 @@ std::vector<UrlMatch> scan_urls(std::wstring_view text) {
         // Trim trailing punctuation. A ')' is kept when it closes an
         // unmatched '(' earlier in the body — wiki URLs like
         // .../Tree_(data_structure) must keep their final paren.
+        int balance = 0;  // '(' minus ')' in [body, end)
+        for (int k = i + scheme_len; k < j; ++k) {
+            if (text[k] == L'(') ++balance;
+            else if (text[k] == L')') --balance;
+        }
         int end = j;
         while (end > i + scheme_len && is_trailing_punct(text[end - 1])) {
             if (text[end - 1] == L')') {
-                int balance = 0;
-                for (int k = i + scheme_len; k < end - 1; ++k) {
-                    if (text[k] == L'(') ++balance;
-                    else if (text[k] == L')') --balance;
-                }
-                if (balance > 0) break;
+                if (balance >= 0) break;
+                ++balance;
             }
             --end;
         }
