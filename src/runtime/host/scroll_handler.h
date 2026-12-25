@@ -35,6 +35,7 @@ inline constexpr double kMaxScrollUnits = 2.0e9;  // < INT_MAX
 template <Scrollable V>
 void update_scrollbar(V& v, bool keep_visible = false) {
     if (!v.layout || !v.hwnd) return;
+    if (!keep_visible) EnableScrollBar(v.hwnd, SB_VERT, ESB_ENABLE_BOTH);  // undo a past disable
 
     // Use DIP dimensions — layout and D2D coordinates are in DIPs, not physical pixels
     float viewport_h = v.renderer ? v.renderer->dip_height() : 1.0f;
@@ -49,6 +50,10 @@ void update_scrollbar(V& v, bool keep_visible = false) {
     si.nPage = static_cast<UINT>(viewport_h);
     si.nPos = static_cast<int>(std::min(v.scroll_y, kMaxScrollUnits));
     SetScrollInfo(v.hwnd, SB_VERT, &si, TRUE);
+    // A bar kept visible earlier is not hidden by SetScrollInfo. Same condition
+    // as Windows uses, or the two would keep showing and hiding it.
+    if (!keep_visible && si.nPage > static_cast<UINT>(si.nMax))
+        ShowScrollBar(v.hwnd, SB_VERT, FALSE);
 }
 
 // For a view left without a layout: drops the previous document's range.
@@ -56,6 +61,7 @@ template <Scrollable V>
 void clear_scrollbar(V& v) {
     v.scroll_y = 0;
     v.max_scroll_y = 0;
+    EnableScrollBar(v.hwnd, SB_VERT, ESB_ENABLE_BOTH);
     SCROLLINFO si = {};
     si.cbSize = sizeof(si);
     si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;

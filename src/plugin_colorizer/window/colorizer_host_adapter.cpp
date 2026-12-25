@@ -668,6 +668,11 @@ static void begin_async_recolor(ColorViewState* vs) {
     InvalidateRect(vs->hwnd, nullptr, FALSE);
 }
 
+static void drop_layout(ColorViewState* vs) {
+    vs->interaction.reset();   // holds a reference into the layout
+    vs->layout.reset();
+}
+
 static void relayout(ColorViewState* vs) {
     if (!vs->layout) return;  // still loading, or the load failed
     // Geometry-only rebuild: pass empty colors so the existing span table (the
@@ -865,8 +870,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (res->failed) {
-            v->layout.reset();
-            v->interaction.reset();                   // held a reference into the dead layout
+            drop_layout(v);
             v->cached_raw_utf8.clear();
             v->span_table.clear();                    // dead file's table must not survive
             wlx::runtime::host::clear_scrollbar(*v);
@@ -916,6 +920,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             recolor_if_deferred(v);   // dark flipped mid-load -> re-colorize once with new dark
             return 0;
         }
+        drop_layout(v);   // must not outlive its text if do_layout throws
         v->cached_raw_utf8 = std::move(res->raw_utf8);
         // Skeleton layout (empty colors); the table feed below + ensure_grid_window
         // color the first viewport window.
@@ -939,6 +944,7 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // describes the previous content — drop it now (the generation bump
         // already superseded the old load). Colors arrive at ParseDone (two_phase
         // path).
+        drop_layout(v);   // must not outlive its text if do_layout throws
         v->cached_raw_utf8 = std::move(res->raw_utf8);
         v->span_table.clear();
         do_layout(v, v->cached_raw_utf8, /*colors=*/{});
@@ -1782,12 +1788,8 @@ int __stdcall ListSendCommand(HWND ListWin, int Command, int Parameter) try {
             // next paint slice the existing table — no re-colorize. With no source
             // yet (pre-TextReady) there's nothing to relayout; the pending load
             // reads vs->wrap_text at adoption, so just repaint.
-            if (vs->cached_raw_utf8.empty())
-                InvalidateRect(vs->hwnd, nullptr, FALSE);
-            else {
-                relayout(vs);
-                InvalidateRect(vs->hwnd, nullptr, FALSE);
-            }
+            relayout(vs);
+            InvalidateRect(vs->hwnd, nullptr, FALSE);
         }
         return LISTPLUGIN_OK;
     }

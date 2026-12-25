@@ -431,8 +431,15 @@ LexerSpec php_in_html_spec() {
 bool php_starts_as_html(std::string_view source) {
     const size_t first = source.find_first_not_of(" \t\r\n");
     if (first != std::string_view::npos && source[first] == '<') return true;
-    return source.find("<?php") != std::string_view::npos ||
-           source.find("<?=") != std::string_view::npos;
+    for (size_t p = source.find("<?"); p != std::string_view::npos; p = source.find("<?", p + 2)) {
+        const std::string_view tag = source.substr(p + 2, 3);
+        if (tag.empty()) return false;
+        if (tag[0] == '=' || tag[0] == ' ' || tag[0] == '\t' || tag[0] == '\r' || tag[0] == '\n')
+            return true;
+        if (tag.size() == 3 && (tag[0] | 32) == 'p' && (tag[1] | 32) == 'h' && (tag[2] | 32) == 'p')
+            return true;
+    }
+    return false;
 }
 
 LexerSpec cmake_spec() {

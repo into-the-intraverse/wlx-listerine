@@ -184,6 +184,14 @@ TEST_CASE("PHP: markup outside <?php ?> is not parsed as PHP") {
     CHECK(color_at(src.find("b>x")) == keyword);  // tags use the keyword color
     wlx_core_free_spans(spans);
 
+    // Text first, then an upper-case opening tag.
+    const std::string late = "Don't panic <?PHP echo 1; ?>";
+    REQUIRE(wlx_core_colorize(core, late.c_str(), static_cast<uint32_t>(late.size()), "php", 1,
+                              0, 0, &spans, &count) == 0);
+    CHECK(color_at(late.find("panic")) == 0u);
+    CHECK(color_at(late.find("echo")) == keyword);
+    wlx_core_free_spans(spans);
+
     // A snippet without the opening tag (a markdown fence) is still PHP.
     const std::string bare = "echo \"<?xml version\";";
     REQUIRE(wlx_core_colorize(core, bare.c_str(), static_cast<uint32_t>(bare.size()), "php", 1,
