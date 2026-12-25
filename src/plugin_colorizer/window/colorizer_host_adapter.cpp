@@ -372,7 +372,7 @@ static void ensure_theme() {
 }
 
 static void update_scrollbar(ColorViewState* vs) {
-    wlx::runtime::host::update_scrollbar(*vs, /*keep_visible=*/vs->wrap_text);
+    wlx::runtime::host::update_scrollbar(*vs);
 }
 
 static void do_layout(ColorViewState* vs, const std::string& raw_utf8,
@@ -978,6 +978,8 @@ static LRESULT color_view_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             // doesn't flash raw black. Ready without a layout: the load failed.
             if (vs->renderer->needs_recreate())
                 vs->renderer->create_device_resources(hwnd);
+            // The layout may also be gone because building it ran out of memory.
+            if (vs->state == LoadState::Ready) wlx::runtime::host::clear_scrollbar(*vs);
             HRESULT hr = vs->renderer->paint_message(
                 vs->state == LoadState::Ready ? L"Cannot read this file." : L"");
             if (FAILED(hr)) SetTimer(hwnd, TIMER_REPAINT, kRepaintDelayMs, nullptr);

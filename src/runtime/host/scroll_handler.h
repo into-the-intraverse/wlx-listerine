@@ -29,13 +29,12 @@ concept Scrollable = requires(V& v) {
 // casting (double -> int conversion of a value > INT_MAX is UB).
 inline constexpr double kMaxScrollUnits = 2.0e9;  // < INT_MAX
 
-// `keep_visible` disables an unneeded scrollbar instead of hiding it. Views whose
-// height depends on their width need it: hiding the bar widens the view, which
-// can bring the bar back, forever.
+// An unneeded scrollbar is disabled, never hidden (SIF_DISABLENOSCROLL). Hiding
+// it widens the view and sends WM_SIZE from inside this call; text that wraps can
+// then need the bar again, and the view would lay itself out forever.
 template <Scrollable V>
-void update_scrollbar(V& v, bool keep_visible = false) {
+void update_scrollbar(V& v) {
     if (!v.layout || !v.hwnd) return;
-    if (!keep_visible) EnableScrollBar(v.hwnd, SB_VERT, ESB_ENABLE_BOTH);  // undo a past disable
 
     // Use DIP dimensions — layout and D2D coordinates are in DIPs, not physical pixels
     float viewport_h = v.renderer ? v.renderer->dip_height() : 1.0f;
@@ -44,16 +43,12 @@ void update_scrollbar(V& v, bool keep_visible = false) {
 
     SCROLLINFO si = {};
     si.cbSize = sizeof(si);
-    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | (keep_visible ? SIF_DISABLENOSCROLL : 0);
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL;
     si.nMin = 0;
     si.nMax = static_cast<int>(std::min(v.layout->total_height, kMaxScrollUnits));
     si.nPage = static_cast<UINT>(viewport_h);
     si.nPos = static_cast<int>(std::min(v.scroll_y, kMaxScrollUnits));
     SetScrollInfo(v.hwnd, SB_VERT, &si, TRUE);
-    // A bar kept visible earlier is not hidden by SetScrollInfo. Same condition
-    // as Windows uses, or the two would keep showing and hiding it.
-    if (!keep_visible && si.nPage > static_cast<UINT>(si.nMax))
-        ShowScrollBar(v.hwnd, SB_VERT, FALSE);
 }
 
 // For a view left without a layout: drops the previous document's range.
@@ -61,10 +56,9 @@ template <Scrollable V>
 void clear_scrollbar(V& v) {
     v.scroll_y = 0;
     v.max_scroll_y = 0;
-    EnableScrollBar(v.hwnd, SB_VERT, ESB_ENABLE_BOTH);
     SCROLLINFO si = {};
     si.cbSize = sizeof(si);
-    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL;
     SetScrollInfo(v.hwnd, SB_VERT, &si, TRUE);
 }
 
