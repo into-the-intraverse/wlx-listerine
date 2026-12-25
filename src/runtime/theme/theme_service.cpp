@@ -30,6 +30,14 @@ static ColorPalette read_palette(const toml::table& tbl, const ColorPalette& def
     return pal;
 }
 
+// Reads a number, keeping the default when it is missing or outside [lo, hi]
+// (NaN fails the comparison too): zero or huge sizes break layout.
+template <class Node>
+static void read_bounded(Node&& node, float lo, float hi, float& out) {
+    if (auto v = node.template value<double>(); v && *v >= lo && *v <= hi)
+        out = static_cast<float>(*v);
+}
+
 // --- ThemeService implementation ---
 
 ThemeService::ThemeService()
@@ -111,19 +119,16 @@ void ThemeService::load(const std::wstring& toml_path) {
         // [fonts]
         if (auto v = tbl["fonts"]["body"].value<std::string>())
             config_.fonts.body_family = utf8_to_wstring(*v);
-        if (auto v = tbl["fonts"]["body_size"].value<double>())
-            config_.fonts.body_size = static_cast<float>(*v);
+        read_bounded(tbl["fonts"]["body_size"], 4.0f, 200.0f, config_.fonts.body_size);
         if (auto v = tbl["fonts"]["code"].value<std::string>())
             config_.fonts.code_family = utf8_to_wstring(*v);
-        if (auto v = tbl["fonts"]["code_size"].value<double>())
-            config_.fonts.code_size = static_cast<float>(*v);
+        read_bounded(tbl["fonts"]["code_size"], 4.0f, 200.0f, config_.fonts.code_size);
         if (auto v = tbl["fonts"]["emoji"].value<std::string>())
             config_.fonts.emoji_family = utf8_to_wstring(*v);
 
         // [spacing]
         auto read_spacing = [&](const char* key, float& out) {
-            if (auto v = tbl["spacing"][key].value<double>())
-                out = static_cast<float>(*v);
+            read_bounded(tbl["spacing"][key], 0.0f, 500.0f, out);
         };
         read_spacing("paragraph",            config_.spacing.paragraph_spacing);
         read_spacing("heading_above",        config_.spacing.heading_spacing_above);
@@ -132,7 +137,8 @@ void ThemeService::load(const std::wstring& toml_path) {
         read_spacing("quote_indent",         config_.spacing.quote_indent);
         read_spacing("quote_border_width",   config_.spacing.quote_border_width);
         read_spacing("code_padding",         config_.spacing.code_padding);
-        read_spacing("line_height_factor",   config_.spacing.line_height_factor);
+        read_bounded(tbl["spacing"]["line_height_factor"], 0.5f, 5.0f,
+                     config_.spacing.line_height_factor);
 
         // [colors.light] and [colors.dark]
         if (auto lt = tbl["colors"]["light"].as_table())

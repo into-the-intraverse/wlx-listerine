@@ -1,4 +1,7 @@
 #include <doctest/doctest.h>
+
+#include <filesystem>
+#include <fstream>
 #include "runtime/theme/theme_service.h"
 #include <fstream>
 #include <cmath>
@@ -247,4 +250,21 @@ search_highlight_current = "#AABBCC"
     CHECK(svc.palette(true).search_highlight_current  == 0xAABBCC);
 
     std::remove(path);
+}
+
+TEST_CASE("load ignores sizes that would break layout") {
+    const wchar_t* path = L"test_data/temp_test_theme.toml";
+    {
+        std::ofstream f(path);
+        f << "[fonts]\nbody_size = 0\ncode_size = nan\n"
+             "[spacing]\nline_height_factor = -1\nparagraph = 20\nlist_indent = 1e9\n";
+    }
+    ThemeService loaded, defaults;
+    loaded.load(path);
+    std::filesystem::remove(path);
+    CHECK(loaded.fonts().body_size == defaults.fonts().body_size);
+    CHECK(loaded.fonts().code_size == defaults.fonts().code_size);
+    CHECK(loaded.spacing().line_height_factor == defaults.spacing().line_height_factor);
+    CHECK(loaded.spacing().list_indent == defaults.spacing().list_indent);
+    CHECK(loaded.spacing().paragraph_spacing == 20.0f);
 }
