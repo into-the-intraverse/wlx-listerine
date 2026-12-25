@@ -56,7 +56,7 @@ TEST_CASE("lexilla highlighter: range scoping emits spans overlapping the viewpo
     const auto spans = lexilla::highlight(*lexilla::lexer_spec_for("cpp"), src, thm, 7, 13);
 
     // Spans overlap [7,13) with FULL extent (not clipped) — same contract as
-    // tree-sitter's highlight_range, relied on by SpanTable::append_chunk.
+    // the contract relied on by SpanTable::append_chunk.
     for (const auto& s : spans) {
         CHECK(s.start < 13u);
         CHECK(s.start + s.length > 7u);

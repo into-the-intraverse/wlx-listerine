@@ -60,7 +60,7 @@ Each release includes a `.toml.sample` showing all defaults. To customize, renam
 |-----|---------|-------------|
 | `default_language` | `""` | Default language for unfenced code blocks |
 
-Theme selection and grammar/theme directories now live in the shared
+Theme selection lives in the shared
 `wlx-listerine-core.toml` — see [wlx-listerine-core.toml](#wlx-listerine-coretoml)
 below.
 

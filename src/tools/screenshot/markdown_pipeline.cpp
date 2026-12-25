@@ -124,7 +124,7 @@ std::wstring run_markdown_pipeline(const Options& opts) {
     theme.load(opts.config_path);
 
     // Acquire the shared core singleton (lazy-init via GetModuleFileNameW
-    // inside wlx-listerine-core.dll). Grammars/themes are mirrored next
+    // inside wlx-listerine-core.dll). Themes are mirrored next
     // to the DLL by a CMake POST_BUILD step.
     WlxCore* core = wlx_core::acquire_compatible();
 

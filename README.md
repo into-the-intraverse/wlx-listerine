@@ -25,7 +25,7 @@
 - Clickable **URLs** in any colorized text
 - **Per-file language override** — pick a language from the right-click menu
 - **Helix-compatible** color themes with **text modifiers** (bold, italic, underline, strikethrough) — drop in themes from the [Helix community](https://github.com/helix-editor/helix/tree/master/runtime/themes)
-- **Instant open** — background sweep, viewport-scoped highlighting on scroll
+- **Instant open** — plain text first, colors arrive from a background thread
 
 ### 🖱️ Both plugins
 - **Text selection** with clipboard copy (drag, double-click word select)
@@ -73,7 +73,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the full reference.
 
 ## 📈 Performance
 
-Both plugins only do work for the visible part of a file — parse once on a background thread, then lay out and color just what's on screen. The colorizer first colors the viewport, while a background sweep extracts *all* colors into a compact span table within a second or two; scrolling thereafter re-colors from the table. Both wrap modes share the same windowed grid — the layout holds only a viewport-sized slice of lines — so memory stays roughly flat as you scroll. The markdown renderer likewise evicts the text layouts of blocks scrolled far off-screen (rebuilding them byte-for-byte on return), so a large document's held memory stays bounded too. The **worst case** rows force whole-file processing instead: for the colorizer that is the fallback it takes only on an unsupported language, and for markdown it is the eager (non-lazy) layout the plugin no longer uses — both kept as regression sentinels (`json.hpp` is a deliberately brutal stress file for the lexer).
+Both plugins only do work for the visible part of a file — parse once on a background thread, then lay out just what's on screen. The colorizer shows plain text as soon as the file is read, while the background thread extracts *all* colors into a compact span table; scrolling then colors from the table. Both wrap modes share the same windowed grid — the layout holds only a viewport-sized slice of lines — so memory stays roughly flat as you scroll. The markdown renderer likewise evicts the text layouts of blocks scrolled far off-screen (rebuilding them byte-for-byte on return), so a large document's held memory stays bounded too. The **worst case** rows force whole-file processing instead: for the colorizer that is the layout of every line at once, and for markdown it is the eager (non-lazy) layout the plugin no longer uses — both kept as regression sentinels (`json.hpp` is a deliberately brutal stress file for the lexer).
 
 <!-- bench:begin -->
 Measured on: AMD Ryzen 7 9800X3D 8-Core Processor, 62 GB RAM, Windows build 10.0.26200

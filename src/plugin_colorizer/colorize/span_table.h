@@ -8,18 +8,17 @@
 namespace wlx::plugin_colorizer::colorize {
 
 // Whole-file syntax colors in compact flat form: ColorSpans sorted by byte
-// start, non-overlapping (QueryHighlighter's output contract), plus a
-// watermark of how far the linear sweep has progressed. Once complete() the
-// table replaces the retained tree-sitter tree: scroll coloring becomes a
-// binary-searched slice instead of a tree query.
+// start, non-overlapping, plus a watermark of how much of the file is covered.
+// Scroll coloring is a binary-searched slice of it, so nothing is re-lexed.
 //
-// Single writer: the sweep appends in file order (chunk_lo == swept_hi()), so
-// the vector is sorted by construction and never needs a merge.
+// Chunks are appended in file order (chunk_lo == swept_hi()), so the vector is
+// sorted by construction and never needs a merge. The colorizer feeds the whole
+// file as one chunk.
 class SpanTable {
 public:
-    // Append one sweep chunk's highlight result for the byte window
+    // Append one chunk's highlight result for the byte window
     // [chunk_lo, chunk_hi). Keeps only spans whose START lies inside the
-    // window: highlight_range returns every span OVERLAPPING the window, so a
+    // window: a ranged colorize returns every span OVERLAPPING the window, so a
     // span crossing the previous chunk's end arrives twice — its start
     // attributes it to exactly one chunk. Requires chunk_lo == swept_hi().
     void append_chunk(const wlx::core::colorizer::ColorizeResult& chunk,
@@ -28,11 +27,11 @@ public:
     // All spans overlapping [lo, hi), in start order. Because spans are
     // non-overlapping and sorted, at most ONE span starting before lo can
     // overlap it (the predecessor) — step back one after the lower_bound.
-    // Callers gate table-serving on complete(); slicing mid-sweep yields only the already-swept prefix.
+    // Callers gate table-serving on complete(); slicing earlier yields only the covered prefix.
     wlx::core::colorizer::ColorizeResult slice(uint32_t lo, uint32_t hi) const;
 
     bool complete(uint32_t file_size) const { return swept_hi_ >= file_size; }
-    // Call once the table stops growing (sweep complete / whole-doc feed done):
+    // Call once the table stops growing (whole file fed):
     // geometric vector growth leaves ~25-50% capacity slack, which on a
     // million-span table is several MB of retained waste.
     void seal() { spans_.shrink_to_fit(); }

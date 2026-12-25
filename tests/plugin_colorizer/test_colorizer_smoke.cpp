@@ -10,8 +10,7 @@
 using wlx::core::colorizer::Colorizer;
 namespace fs = std::filesystem;
 
-static const bool grammars_present = fs::exists("grammars/cpp/tree-sitter-cpp.dll");
-static const bool sample_present   = fs::exists("test_data/grammar_samples/sample.cpp");
+static const bool sample_present = fs::exists("test_data/grammar_samples/sample.cpp");
 
 namespace {
 
@@ -28,9 +27,9 @@ std::string slurp_utf8(const char* path) {
 }  // namespace
 
 TEST_CASE("smoke: colorize sample.cpp returns colored spans"
-    * doctest::skip(!grammars_present || !sample_present)) {
+    * doctest::skip(!sample_present)) {
 
-    Colorizer c(L"grammars", L"config/themes");
+    Colorizer c(L"config/themes");
     REQUIRE(c.supports("cpp"));
 
     std::string source = slurp_utf8("test_data/grammar_samples/sample.cpp");

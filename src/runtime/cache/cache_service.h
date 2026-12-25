@@ -53,7 +53,6 @@ public:
 
 private:
     // Minimal LRU map: MRU at the front of `lru`, cap-evict from the back.
-    // Same eviction pattern as the core DLL's GrammarCache, minus TTL/pinning.
     template <typename Key, typename Value, typename Hash>
     struct LruMap {
         struct Entry {

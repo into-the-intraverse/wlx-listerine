@@ -1,5 +1,5 @@
 [plugininstall]
-description=Fast, lightweight syntax colorizer (tree-sitter, Helix themes).
+description=Fast, lightweight syntax colorizer (Lexilla, Helix themes).
 type=wlx
 file=wlx-listerine-colorizer.wlx64
 defaultdir=wlx-listerine

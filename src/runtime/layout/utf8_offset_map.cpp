@@ -18,7 +18,7 @@ std::vector<uint32_t> walk(const std::wstring& text, std::string* out_utf8) {
         if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < text.size() &&
             text[i + 1] >= 0xDC00 && text[i + 1] < 0xE000) {
             // Surrogate pair -> one 4-byte code point (NOT two 3-byte CESU-8
-            // units, which tree-sitter would reject as invalid UTF-8). The low
+            // units, which are invalid UTF-8). The low
             // unit repeats the pair's start offset so a span boundary at a
             // code-point edge maps to whole pairs.
             cp = 0x10000 + ((cp - 0xD800) << 10) + (text[i + 1] - 0xDC00);

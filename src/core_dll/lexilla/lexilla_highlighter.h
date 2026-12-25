@@ -46,8 +46,7 @@ struct LexResult {
 WLX_CORE_API LexResult lex(const LexerSpec& spec, std::string_view source);
 
 // Map a cached LexResult to ColorSpans against `theme`. Output is sparse (only
-// styled regions), ordered, and non-overlapping — the same shape the tree-sitter
-// QueryHighlighter produced. With range_end > range_start only spans
+// styled regions), ordered, and non-overlapping. With range_end > range_start only spans
 // intersecting [range_start, range_end) are emitted.
 WLX_CORE_API std::vector<colorizer::ColorSpan> spans_from_lex(
     const LexResult& lexed, const theme::HelixTheme& theme,

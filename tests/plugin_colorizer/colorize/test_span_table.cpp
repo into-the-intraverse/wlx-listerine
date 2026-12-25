@@ -2,12 +2,10 @@
 #include <doctest/doctest.h>
 
 #include "plugin_colorizer/colorize/span_table.h"
-#include "plugin_colorizer/colorize/sweep_chunk.h"
 
 using wlx::core::colorizer::ColorSpan;
 using wlx::core::colorizer::ColorizeResult;
 using wlx::plugin_colorizer::colorize::SpanTable;
-using wlx::plugin_colorizer::colorize::next_chunk_bytes;
 
 static ColorSpan span(uint32_t start, uint32_t len, uint32_t color = 0xABCDEF) {
     ColorSpan s;
@@ -74,7 +72,7 @@ TEST_CASE("span table: completeness watermark") {
     SpanTable t;
     CHECK(t.complete(0));          // empty file is trivially complete
     CHECK(!t.complete(100));
-    t.append_chunk({}, 0, 60);     // chunk with no spans still advances the sweep
+    t.append_chunk({}, 0, 60);     // chunk with no spans still advances the watermark
     CHECK(t.swept_hi() == 60);
     CHECK(!t.complete(100));
     t.append_chunk({}, 60, 100);
@@ -82,32 +80,4 @@ TEST_CASE("span table: completeness watermark") {
     t.clear();
     CHECK(!t.complete(100));
     CHECK(t.size() == 0);
-}
-
-TEST_CASE("adaptive sweep chunk targets ~25ms, growth-capped against density jumps") {
-    // pathological language: 64 KB took 480 ms -> shrink hard, clamped at 16 KB
-    CHECK(next_chunk_bytes(64 * 1024, 480.0) == 16 * 1024);
-    // fast language: 64 KB took 1 ms -> growth capped at kSweepMaxChunkBytes
-    // (64 KB), NOT 25x — cheap regions must not size a chunk that lands in an
-    // expensive one (json.hpp's 4 s single-chunk mutex hold).
-    CHECK(next_chunk_bytes(64 * 1024, 1.0) == 64 * 1024);
-    // a small fast chunk grows at most 2x per step
-    CHECK(next_chunk_bytes(16 * 1024, 1.0) == 32 * 1024);
-    // on-target stays put (within clamps)
-    CHECK(next_chunk_bytes(32 * 1024, 25.0) == 32 * 1024);
-    // degenerate timing -> capped growth, no div-by-zero
-    CHECK(next_chunk_bytes(64 * 1024, 0.0) == 64 * 1024);
-}
-
-TEST_CASE("sweep abort: generation bump / close flag cancel between chunks") {
-    using wlx::runtime::host::ViewLiveToken;
-    using wlx::plugin_colorizer::colorize::sweep_superseded;
-    ViewLiveToken live;
-    live.generation.store(7);
-    CHECK(!sweep_superseded(live, 7));
-    live.generation.store(8);                 // reload/relang/dark-flip bumped it
-    CHECK(sweep_superseded(live, 7));
-    live.generation.store(7);
-    live.closed.store(true);                  // ListCloseWindow
-    CHECK(sweep_superseded(live, 7));
 }

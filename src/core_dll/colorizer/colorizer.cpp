@@ -8,12 +8,9 @@ namespace wlx::core::colorizer {
 
 using namespace wlx::core::theme;
 
-Colorizer::Colorizer(const std::wstring& /*grammar_dir*/,
-                     const std::wstring& theme_dir,
+Colorizer::Colorizer(const std::wstring& theme_dir,
                      const std::string& theme_name,
-                     const std::string& theme_light_name,
-                     uint32_t /*grammar_cap*/,
-                     uint32_t /*grammar_ttl_minutes*/)
+                     const std::string& theme_light_name)
     : theme_dir_(theme_dir)
     , theme_name_(theme_name)
     , theme_light_name_(theme_light_name)

@@ -7,7 +7,7 @@ set -euo pipefail
 # (two dots) — so regen-only commits that touch only golden PNGs don't
 # re-fire the hook. Same trick the grammar_samples alternation uses for token
 # JSON goldens.
-RELEVANT="\.cpp$|\.h$|\.toml$|test_data/cases/.*\.md$|test_data/grammar_samples/sample\.[^.]+$|test_data/colorizer_smokes/[^/.]+\.[^/.]+$|config/themes/.*\.toml$|grammars/.*/queries/.*\.scm$"
+RELEVANT="\.cpp$|\.h$|\.toml$|test_data/cases/.*\.md$|test_data/grammar_samples/sample\.[^.]+$|test_data/colorizer_smokes/[^/.]+\.[^/.]+$|config/themes/.*\.toml$"
 
 staged=$(git diff --cached --name-only --diff-filter=ACMR || true)
 if [[ -z "$staged" ]] || ! echo "$staged" | grep -qE "$RELEVANT"; then

@@ -26,8 +26,7 @@ namespace {
 // Map a Lexilla lexicalClass tag phrase (from ILexer5::TagsOfStyle) to a Helix
 // theme scope. Tags are space-separated, roughly hierarchical phrases shared
 // across lexers ("comment line", "literal string interpolated", ...). Matching
-// most-specific-first; "" means leave uncolored (falls back to default fg, as
-// the tree-sitter path did for uncaptured nodes).
+// most-specific-first; "" means leave uncolored (falls back to default fg).
 std::string tag_to_scope(std::string_view t) {
     // LexHTML prefixes embedded-script tags with a "client <lang> " / "server
     // <lang> " context (e.g. "client javascript keyword", "server php literal
@@ -136,7 +135,7 @@ std::vector<ColorSpan> spans_from_lex(const LexResult& lexed, const HelixTheme& 
         const auto& rs = resolve_style(st);
         if (rs && (rs->has_fg || rs->has_bg || rs->modifiers != 0)) {
             // Emit the FULL run [i,j) if it overlaps [lo,hi) — unclipped, matching
-            // the tree-sitter highlight_range contract the SpanTable relies on: a
+            // the contract the SpanTable relies on: a
             // run crossing a chunk boundary arrives in both chunks and is
             // attributed to exactly one by its start (see SpanTable::append_chunk).
             if (i < hi && j > lo)

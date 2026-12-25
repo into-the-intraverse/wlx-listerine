@@ -50,7 +50,7 @@ add_subdirectory(src/tools/screenshot)
 add_subdirectory(tests)
 
 # First-party code builds at /W4 with warnings as errors. Third-party code
-# (conan imports, the FetchContent grammar DLLs in cmake/grammars.cmake) is
+# (conan imports, the vendored Lexilla in cmake/lexilla.cmake) is
 # deliberately not listed. C4251 (std member of a dllexported class needs
 # dll-interface) is disabled: the core DLL, both plugins, and the tools ship
 # as one lockstep bundle built with a single toolchain/CRT, which is exactly

@@ -9,7 +9,7 @@ namespace wlx::plugin_colorizer::language {
 
 namespace detail {
 
-// Extension → tree-sitter grammar id. Lowercase ASCII keys; all matching
+// Extension → language id. Lowercase ASCII keys; all matching
 // is case-insensitive (callers lowercase before lookup).
 //
 // "Extension" here is whatever follows the LAST dot in the filename. Because

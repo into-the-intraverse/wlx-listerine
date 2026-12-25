@@ -13,8 +13,7 @@ using namespace wlx::core::theme;
 CoreRegistry& CoreRegistry::instance() {
     // Intentionally leaked (raw new, never deleted): a local static with a
     // destructor would run as a CRT atexit handler at DLL_PROCESS_DETACH and
-    // tear down the GrammarCache, which ts_query_delete's and FreeLibrary's
-    // grammar DLLs under the loader lock — see dllmain.cpp.
+    // tear the singleton down under the loader lock — see dllmain.cpp.
     static CoreRegistry* p = nullptr;
     static std::once_flag once;
     std::call_once(once, [] { p = new CoreRegistry(); });
@@ -44,11 +43,9 @@ CoreRegistry::CoreRegistry()
     : core_dir_(resolve_core_dir())
     , cfg_(CoreConfig::load(core_dir_))
 {
-    std::wstring grammar_dir = core_dir_ + L"grammars";
     std::wstring theme_dir   = core_dir_ + L"themes";
     colorizer_ = std::make_unique<Colorizer>(
-        grammar_dir, theme_dir, cfg_.theme, cfg_.theme_light,
-        cfg_.cap, cfg_.ttl_minutes);
+        theme_dir, cfg_.theme, cfg_.theme_light);
 }
 
 ColorizeResult CoreRegistry::colorize(std::string_view source,

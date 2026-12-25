@@ -26,8 +26,6 @@ bun.lock
 __pycache__/
 *.pyc
 
-# Grammar DLLs (built artifacts, not committed)
-grammars/**/*.dll
 
 # Staging directories used by CI packaging
 staging/

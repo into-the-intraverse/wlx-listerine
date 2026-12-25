@@ -9,6 +9,7 @@ The colorizer plugin (`wlx-listerine-colorizer`) uses [Lexilla](https://www.scin
 | Bash         | `.sh`, `.bash`, `.zsh`, shell dotfiles (`.bashrc`, `.bash_profile`, `.zshrc`, `.profile`, `.envrc`, …) | |
 | C / C++      | `.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hxx` | Shares Lexilla's `cpp` lexer |
 | C#           | `.cs`                                   | Shares Lexilla's `cpp` lexer |
+| CMake        | `.cmake`, `CMakeLists.txt`, `CMakeCache.txt` | |
 | CSS          | `.css`                                  | |
 | HTML         | `.html`, `.htm`                         | |
 | Java         | `.java`                                 | Shares Lexilla's `cpp` lexer |

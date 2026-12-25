@@ -7,7 +7,7 @@ using namespace wlx::runtime::layout;
 
 TEST_CASE("utf8_with_offsets: surrogate pair encodes as 4-byte UTF-8, offsets aligned") {
     // U+1F600 = UTF-16 pair D83D DE00 = UTF-8 F0 9F 98 80. The old per-wchar
-    // encoder emitted two 3-byte CESU-8 units (invalid UTF-8 for tree-sitter)
+    // encoder emitted two 3-byte CESU-8 units (invalid UTF-8)
     // and the offset table drifted by 2 bytes per emoji.
     std::wstring text = L"a\U0001F600b";
     REQUIRE(text.size() == 4);  // 'a' + high + low surrogate + 'b'

@@ -12,6 +12,6 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
         DisableThreadLibraryCalls(hInst);
     }
     // DLL_PROCESS_DETACH: do nothing. Singleton is intentionally leaked
-    // (see specs/2026-05-01-lazy-grammar-loading-design.md §3.4).
+    // (see CoreRegistry::instance).
     return TRUE;
 }

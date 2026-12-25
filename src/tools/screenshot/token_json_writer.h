@@ -16,7 +16,7 @@ namespace wlx::tools::screenshot {
 
 struct TokenJsonOptions {
     std::string source_name;     // basename, e.g. "sample.cpp"
-    std::string language;        // tree-sitter language id, e.g. "cpp"
+    std::string language;        // language id, e.g. "cpp"
     std::string theme_name;      // e.g. "default_dark"
     std::string config_hash;     // hex digest, computed by caller (writer never hashes)
 };

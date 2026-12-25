@@ -170,7 +170,7 @@ std::optional<FileContent> FileService::read(const wchar_t* path) {
     if (content.text.empty() && !utf8.empty()) {
         // Not valid UTF-8 (no BOM, legacy bytes — e.g. Windows-1252): decode
         // via the system ANSI code page and regenerate raw_utf8 from the
-        // decoded text so md4c/tree-sitter see valid UTF-8 bytes.
+        // decoded text so md4c/Lexilla see valid UTF-8 bytes.
         int wlen = MultiByteToWideChar(CP_ACP, 0, utf8.data(),
                                        static_cast<int>(utf8.size()), nullptr, 0);
         if (wlen > 0) {

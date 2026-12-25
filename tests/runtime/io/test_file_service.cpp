@@ -189,7 +189,7 @@ TEST_CASE("BOM-less non-UTF-8 bytes fall back to the ANSI code page") {
     if (GetACP() == 1252)
         CHECK(result->text == L"caf\xE9");  // caf + e-acute (U+00E9)
     // raw_utf8 must be regenerated as valid UTF-8 so downstream byte offsets
-    // (md4c, tree-sitter) stay consistent with the decoded text.
+    // (md4c, Lexilla) stay consistent with the decoded text.
     CHECK(result->raw_utf8.substr(0, 3) == "caf");
     int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
                                    result->raw_utf8.data(),

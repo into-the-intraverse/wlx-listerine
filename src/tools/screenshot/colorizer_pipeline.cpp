@@ -249,15 +249,13 @@ std::wstring run_colorizer_pipeline(const Options& opts) {
     theme.load(resolve_config_path(opts));
 
     // ----- Colorizer -----
-    // Mirror CoreRegistry's setup: grammars/ and themes/ are resolved relative
-    // to the exe (POST_BUILD steps mirror them next to the binary), and the
+    // Mirror CoreRegistry's setup: themes/ is resolved relative
+    // to the exe (a POST_BUILD step mirrors it next to the binary), and the
     // theme names come from wlx-listerine-core.toml in the same directory —
     // so the tool resolves the same colors as the plugin regardless of CWD.
     const std::wstring exe_dir = get_module_dir(nullptr);
     const CoreConfig core_cfg = CoreConfig::load(exe_dir);
-    Colorizer colorizer(exe_dir + L"grammars", exe_dir + L"themes",
-                        core_cfg.theme, core_cfg.theme_light,
-                        core_cfg.cap, core_cfg.ttl_minutes);
+    Colorizer colorizer(exe_dir + L"themes", core_cfg.theme, core_cfg.theme_light);
 
     // ----- Read source -----
     auto _t0 = std::chrono::steady_clock::now();
@@ -390,9 +388,8 @@ std::wstring run_colorizer_pipeline(const Options& opts) {
         // whole-doc colorize would otherwise inflate the peak/delta numbers.
         WorkingSetSample ws = sample_working_set();
 
-        // Warm colorize: the grammar DLL + compiled query are now cached
-        // process-wide, so this re-run measures the steady-state cost every
-        // 2nd+ file of this language pays (no LoadLibrary, no ts_query_new).
+        // Warm colorize: the theme is now loaded, so this re-run measures the
+        // steady-state cost every 2nd+ file pays.
         // Result discarded — only the timings matter.
         ColorizeTimings cwarm;
         auto _w0 = std::chrono::steady_clock::now();

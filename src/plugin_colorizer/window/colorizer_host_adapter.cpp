@@ -327,7 +327,7 @@ static constexpr wchar_t kDefaultDetectString[] =
 // Phase 4 (Task 4.9 audit): NOT lifted to runtime/host. This plugin's
 // ensure_theme overrides the default detect_string and parses a colorizer-
 // specific [display] section (line_numbers, word_wrap, tab_width, show_*,
-// cpp_grammar, …). The md plugin has none of that. The shared portion
+// …). The md plugin has none of that. The shared portion
 // (load TOML + set loaded flag) is small enough that lifting it would
 // require either a callback parameter or a virtual hook — not worth it.
 static void ensure_theme() {
@@ -388,7 +388,7 @@ static void do_layout(ColorViewState* vs, const std::string& raw_utf8,
     // in ensure_grid_window. cfg.word_wrap flows into the skeleton, which builds
     // a uniform no-wrap grid or an estimated-then-corrected wrapped grid.
     // Whole-doc colors (the no-tree fallback) feed the span table in BOTH modes
-    // so the window builder serves them like sweep output — idempotent on
+    // so the window builder serves them — idempotent on
     // relayout (DPI/dark) re-feeds.
     std::shared_ptr<MaterializeCtx> grid_ctx;
     GridGeometry geo;
@@ -462,11 +462,9 @@ static void ensure_grid_window(ColorViewState* vs) {
 }
 
 // The shared worker body (pure; runs OFF the UI thread). Captures only copyable,
-// COM-free data — NEVER a ColorViewState. wlx_core_colorize/supports take the
-// core mutex (fine off-thread); no render target / window slide here. `raw_utf8`
+// COM-free data — NEVER a ColorViewState. No render target / window slide here. `raw_utf8`
 // is the source: from disk (read here) or a cached copy passed in. The colorize
-// is a SINGLE whole-file call (range 0,0): Lexilla streams the lex, so this is
-// far cheaper than the old parse + chunked sweep it replaces. An unsupported
+// is a SINGLE whole-file call (range 0,0). An unsupported
 // language / unavailable core yields empty colors -> the file shows plain text.
 static std::unique_ptr<ParseResultColor> color_parse_body(
     const wlx::runtime::host::ParseJob& j,

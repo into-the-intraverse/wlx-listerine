@@ -24,15 +24,9 @@ struct ColorizeTimings {
 
 class WLX_CORE_API Colorizer {
 public:
-    // grammar_dir is accepted for ABI/caller compatibility but unused (Lexilla
-    // needs no per-grammar files). theme_dir/theme_name/theme_light_name drive
-    // the Helix theme loader; grammar_cap/ttl are also vestigial.
-    Colorizer(const std::wstring& grammar_dir,
-              const std::wstring& theme_dir,
+    explicit Colorizer(const std::wstring& theme_dir,
               const std::string& theme_name = "default",
-              const std::string& theme_light_name = "",
-              uint32_t grammar_cap = 8,
-              uint32_t grammar_ttl_minutes = 5);
+              const std::string& theme_light_name = "");
     ~Colorizer();
 
     ColorizeResult colorize(std::string_view source,

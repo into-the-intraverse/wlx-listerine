@@ -1,5 +1,5 @@
 # wlx-listerine-core shared DLL — colorizer engine.
-# Owns the colorize() pipeline, grammar cache, and Helix theme loader.
+# Owns the colorize() pipeline and Helix theme loader.
 
 add_library(wlx-listerine-core SHARED
     abi/wlx_core_abi.cpp

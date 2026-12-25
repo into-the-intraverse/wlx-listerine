@@ -9,11 +9,6 @@
 #include <thread>
 #include <vector>
 
-// Lexilla needs no per-grammar files — the engine is always available.
-static bool has_grammars() {
-    return true;
-}
-
 TEST_CASE("ABI version constant matches DLL export") {
     CHECK(wlx_core_abi_version() == WLX_CORE_ABI_VERSION);
 }
@@ -41,16 +36,14 @@ TEST_CASE("singleton initialized once across threads") {
     for (auto* h : handles) wlx_core_release(h);
 }
 
-TEST_CASE("supports returns 1 for known languages"
-    * doctest::skip(!has_grammars())) {
+TEST_CASE("supports returns 1 for known languages") {
     auto* core = wlx_core_acquire();
     CHECK(wlx_core_supports(core, "cpp") == 1);
     CHECK(wlx_core_supports(core, "definitely-not-a-language") == 0);
     wlx_core_release(core);
 }
 
-TEST_CASE("colorize round-trips a tiny C source"
-    * doctest::skip(!has_grammars())) {
+TEST_CASE("colorize round-trips a tiny C source") {
     auto* core = wlx_core_acquire();
     const char* src = "int main(){return 0;}";
     WlxColorSpan* spans = nullptr;
@@ -73,8 +66,7 @@ TEST_CASE("abi_spans_to_result: null spans yield an empty result") {
     CHECK(wlx_core::abi_spans_to_result(nullptr, 5).spans.empty());
 }
 
-TEST_CASE("abi_spans_to_result converts colorize output field-by-field"
-    * doctest::skip(!has_grammars())) {
+TEST_CASE("abi_spans_to_result converts colorize output field-by-field") {
     auto* core = wlx_core_acquire();
     const char* src = "int main(){return 0;}";
     uint32_t len = (uint32_t)strlen(src);
@@ -102,8 +94,7 @@ TEST_CASE("abi_spans_to_result converts colorize output field-by-field"
     wlx_core_release(core);
 }
 
-TEST_CASE("wlx_core_list_languages returns a non-empty list including cpp"
-    * doctest::skip(!has_grammars())) {
+TEST_CASE("wlx_core_list_languages returns a non-empty list including cpp") {
     WlxCore* core = wlx_core_acquire();
     REQUIRE(core != nullptr);
 
