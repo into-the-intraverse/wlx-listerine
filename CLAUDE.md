@@ -131,9 +131,10 @@ bun run update-goldens
 bun run update-goldens -- 01_headings_atx
 ```
 
-**Pre-commit hook:** Auto-runs when `.cpp`, `.h`, `.toml`, or test `.md` files are staged. Enable with:
+**Pre-commit hook:** Auto-runs when `.cpp`, `.h`, `.toml`, or test `.md` files are staged. Enable with (Git 2.54+):
 ```bash
-git config core.hooksPath .githooks
+git config hook.visual-tests.event pre-commit
+git config hook.visual-tests.command .githooks/pre-commit
 ```
 
 ## Performance Benchmarks
