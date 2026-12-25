@@ -5,7 +5,7 @@
   "config_hash": "594b7a465918d8ea",
   "token_count": 42,
   "tokens": [
-    { "line": 1, "col": 1, "len": 2, "color": "#D4D4D4", "mods": [] },
+    { "line": 1, "col": 1, "len": 5, "color": "#C586C0", "mods": ["bold"] },
     { "line": 2, "col": 1, "len": 13, "color": "#6A9955", "mods": ["italic"] },
     { "line": 3, "col": 1, "len": 9, "color": "#C586C0", "mods": [] },
     { "line": 3, "col": 14, "len": 1, "color": "#D4D4D4", "mods": [] },

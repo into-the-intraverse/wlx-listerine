@@ -178,7 +178,7 @@ static void load_impl(
     auto path = theme_dir / (theme_name + ".toml");
     toml::table tbl;
     try {
-        tbl = toml::parse_file(path.string());
+        tbl = toml::parse_file(path.wstring());
     } catch (...) {
         return;  // File not found or parse error
     }

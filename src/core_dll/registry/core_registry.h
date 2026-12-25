@@ -16,11 +16,9 @@ namespace wlx::core::registry {
 // initialized via std::call_once on the first wlx_core_acquire call.
 // Discovers its own install dir via GetModuleFileNameW(g_core_module).
 //
-// All public entry points take the registry's mutex so a colorize() call
-// holds the lock for the full Lexilla lex + style->span mapping. Two windows
-// colorizing concurrently serialize through this mutex. Acceptable given the
-// streaming lex is fast; a fine-grained scheme is possible but defers to a
-// future iteration.
+// The mutex guards only the lazy theme load. Everything else is immutable after
+// construction, so colorize() calls run in parallel and never block the UI
+// thread's quick queries.
 class CoreRegistry {
 public:
     static CoreRegistry& instance();

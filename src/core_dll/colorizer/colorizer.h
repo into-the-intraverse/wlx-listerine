@@ -64,8 +64,8 @@ private:
     std::string theme_name_;
     std::string theme_light_name_;
     // Themes are loaded lazily on first use. Mutable because theme()/colorize()
-    // resolve them through const accessors; safe under the CoreRegistry mutex
-    // that serializes all calls.
+    // resolve them through const accessors; CoreRegistry loads
+    // each one under its mutex before any unlocked use.
     mutable theme::HelixTheme dark_theme_;
     mutable theme::HelixTheme light_theme_;
     mutable bool dark_loaded_ = false;

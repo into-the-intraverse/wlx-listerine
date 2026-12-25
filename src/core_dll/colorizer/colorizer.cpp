@@ -75,7 +75,7 @@ ColorizeResult Colorizer::colorize(std::string_view source,
                                    uint32_t range_end) {
     ColorizeResult result;
 
-    const lexilla::LexerSpec* spec = lexilla::lexer_spec_for(language);
+    const lexilla::LexerSpec* spec = lexilla::lexer_spec_for(language, source);
     if (!spec) return result;  // unknown language -> plain text (no spans)
 
     using clock = std::chrono::steady_clock;

@@ -420,6 +420,12 @@ LexerSpec php_spec() {
     return s;  // tag-driven; comments/strings/numbers color via tags regardless
 }
 
+LexerSpec php_in_html_spec() {
+    LexerSpec s = php_spec();
+    s.lexer_name = "hypertext";
+    return s;
+}
+
 LexerSpec cmake_spec() {
     LexerSpec s;
     s.lexer_name = "cmake";
@@ -477,6 +483,14 @@ const LexerSpec* lexer_spec_for(std::string_view language) {
     const auto& m = registry();
     const auto it = m.find(std::string(language));
     return it == m.end() ? nullptr : &it->second;
+}
+
+const LexerSpec* lexer_spec_for(std::string_view language, std::string_view source) {
+    if (language == "php" && source.find("<?") != std::string_view::npos) {
+        static const LexerSpec spec = php_in_html_spec();
+        return &spec;
+    }
+    return lexer_spec_for(language);
 }
 
 std::vector<std::string> registered_languages() {

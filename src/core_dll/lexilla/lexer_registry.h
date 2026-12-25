@@ -16,6 +16,10 @@ namespace wlx::core::lexilla {
 // pointer is to a process-lifetime static and is safe to hold.
 WLX_CORE_API const LexerSpec* lexer_spec_for(std::string_view language);
 
+// Same, but picks the variant that fits `source`: a PHP file is HTML until its
+// first "<?", while a snippet without one (a markdown fence) is pure PHP.
+WLX_CORE_API const LexerSpec* lexer_spec_for(std::string_view language, std::string_view source);
+
 // Sorted list of all language ids that have a LexerSpec (drives the grammar /
 // language context menu via wlx_core_list_languages).
 WLX_CORE_API std::vector<std::string> registered_languages();

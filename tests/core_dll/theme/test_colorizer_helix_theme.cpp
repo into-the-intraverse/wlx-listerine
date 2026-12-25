@@ -403,3 +403,12 @@ TEST_CASE("HelixTheme::make_default: comment is italic, keyword.directive is bol
     REQUIRE(ds.has_value());
     CHECK(ds->modifiers == 0);
 }
+
+TEST_CASE("HelixTheme::load works from a non-ASCII directory") {
+    const auto dir = std::filesystem::temp_directory_path() / L"wlx_\u0442\u0435\u043C\u044B_\u4E2D";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "probe.toml") << "keyword = \"#123456\"\n";
+    auto theme = HelixTheme::load("probe", dir);
+    std::filesystem::remove_all(dir);
+    CHECK(theme.resolve_fg("keyword", 0) == 0x123456);
+}

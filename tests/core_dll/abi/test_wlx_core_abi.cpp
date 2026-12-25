@@ -1,8 +1,11 @@
 #include <doctest/doctest.h>
 #include <wlx_core/abi.h>
 #include <wlx_core/abi_spans_to_result.h>
+#include <atomic>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -133,4 +136,67 @@ TEST_CASE("wlx_core_list_languages returns -1 on null inputs") {
     REQUIRE(core != nullptr);
     CHECK(wlx_core_list_languages(core, nullptr) < 0);
     wlx_core_release(core);
+}
+
+TEST_CASE("a running colorize does not block other calls") {
+    // The context menu lists languages on the UI thread while a worker colorizes.
+    auto* core = wlx_core_acquire();
+    std::string source;
+    while (source.size() < 24u * 1024 * 1024) source += "int a = foo(1); // c\n";
+
+    using Clock = std::chrono::steady_clock;
+    std::atomic<bool> started{false};
+    const auto t0 = Clock::now();
+    std::thread worker([&] {
+        WlxColorSpan* spans = nullptr;
+        uint32_t count = 0;
+        started = true;
+        wlx_core_colorize(core, source.c_str(), static_cast<uint32_t>(source.size()), "cpp", 1,
+                          0, 0, &spans, &count);
+        wlx_core_free_spans(spans);
+    });
+    while (!started) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto quick0 = Clock::now();
+    CHECK(wlx_core_supports(core, "cpp") == 1);
+    WlxLanguageList list{};
+    CHECK(wlx_core_list_languages(core, &list) == 0);
+    WlxColorSpan* spans = nullptr;
+    uint32_t count = 0;
+    CHECK(wlx_core_colorize(core, "int x;", 6, "cpp", 1, 0, 0, &spans, &count) == 0);
+    CHECK(count > 0);
+    const auto quick = Clock::now() - quick0;
+    worker.join();
+    const auto total = Clock::now() - t0;
+    wlx_core_free_spans(spans);
+    wlx_core_free_language_list(&list);
+    CHECK(quick < total / 4);
+}
+
+TEST_CASE("PHP: markup outside <?php ?> is not parsed as PHP") {
+    auto* core = wlx_core_acquire();
+    const std::string src = "<p>don't</p>\n<?php echo 1; ?>\n<b>x</b>";
+    WlxColorSpan* spans = nullptr;
+    uint32_t count = 0;
+    REQUIRE(wlx_core_colorize(core, src.c_str(), static_cast<uint32_t>(src.size()), "php", 1,
+                              0, 0, &spans, &count) == 0);
+    uint32_t keyword = 0;
+    REQUIRE(wlx_core_theme_color(core, "keyword", 1, &keyword, nullptr) == 0);
+    auto color_at = [&](size_t pos) {
+        for (uint32_t i = 0; i < count; ++i)
+            if (spans[i].start <= pos && pos < spans[i].start + spans[i].length)
+                return spans[i].color;
+        return 0u;
+    };
+    CHECK(color_at(src.find("don't")) == 0u);
+    CHECK(color_at(src.find("echo")) == keyword);
+    CHECK(color_at(src.find("b>x")) == keyword);  // tags use the keyword color
+    wlx_core_free_spans(spans);
+
+    // A snippet without the opening tag (a markdown fence) is still PHP.
+    const std::string bare = "echo 1;";
+    REQUIRE(wlx_core_colorize(core, bare.c_str(), static_cast<uint32_t>(bare.size()), "php", 1,
+                              0, 0, &spans, &count) == 0);
+    CHECK(color_at(0) == keyword);
+    wlx_core_free_spans(spans);
 }

@@ -56,13 +56,17 @@ ColorizeResult CoreRegistry::colorize(std::string_view source,
                                       bool dark_mode,
                                       uint32_t range_start,
                                       uint32_t range_end) {
-    std::lock_guard<std::mutex> lk(mu_);
     if (!colorizer_) return {};
+    {
+        // Loads the theme if this is its first use; from then on colorize()
+        // only reads, so the lex itself runs unlocked.
+        std::lock_guard<std::mutex> lk(mu_);
+        colorizer_->theme(dark_mode);
+    }
     return colorizer_->colorize(source, language, dark_mode, range_start, range_end);
 }
 
 bool CoreRegistry::supports(const std::string& language) {
-    std::lock_guard<std::mutex> lk(mu_);
     return colorizer_ && colorizer_->supports(language);
 }
 
@@ -73,7 +77,6 @@ const HelixTheme& CoreRegistry::theme(bool dark_mode) const {
 }
 
 std::vector<std::string> CoreRegistry::available_languages() const {
-    std::lock_guard<std::mutex> lk(mu_);
     if (!colorizer_) return {};
     return colorizer_->available_languages();
 }

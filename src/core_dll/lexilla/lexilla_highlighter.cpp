@@ -2,6 +2,7 @@
 #include "core_dll/lexilla/lex_document.h"
 
 #include <algorithm>
+#include <mutex>
 #include <optional>
 
 // Vendored Lexilla/Scintilla headers — wrap so they can't fail the /W4 /WX build.
@@ -68,6 +69,10 @@ std::string tag_to_scope(std::string_view t) {
 LexResult lex(const LexerSpec& spec, std::string_view source) {
     LexResult out;
     if (spec.lexer_name.empty()) return out;
+
+    // CreateLexer fills Lexilla's global catalogue on first use, unguarded.
+    static std::once_flag catalogue_once;
+    std::call_once(catalogue_once, [] { GetLexerCount(); });
 
     Scintilla::ILexer5* lexer = CreateLexer(spec.lexer_name.c_str());
     if (!lexer) return out;
