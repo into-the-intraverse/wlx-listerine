@@ -1,5 +1,5 @@
 [requires]
-md4c/0.5.2
+md4c/0.6.0
 tomlplusplus/3.4.0
 doctest/2.4.11
 

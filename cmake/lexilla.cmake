@@ -10,7 +10,7 @@
 # source is ever compiled.
 #
 # NOTE: we deliberately do NOT fetch from scintilla.org — CI runners time out
-# connecting to it. Lexilla 5.5.0 (tag rel-5-5-0), pinned by SHA256; bump the
+# connecting to it. Lexilla 5.6.0 (tag rel-5-6-0), pinned by SHA256; bump the
 # tag + hash to update.
 
 include(FetchContent)
@@ -27,8 +27,8 @@ if(POLICY CMP0135)
 endif()
 
 FetchContent_Declare(lexilla
-    URL      https://github.com/ScintillaOrg/lexilla/archive/refs/tags/rel-5-5-0.tar.gz
-    URL_HASH SHA256=7dd4b7f483af871347f4c4abd11b4671c68dcb9941d29e38f1455610bc758ee8
+    URL      https://github.com/ScintillaOrg/lexilla/archive/refs/tags/rel-5-6-0.tar.gz
+    URL_HASH SHA256=099bfbe1da11d4d9380a783eb1b2b1b820635a00743090d0ed806078718cde68
 )
 FetchContent_GetProperties(lexilla)
 if(NOT lexilla_POPULATED)
